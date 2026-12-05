@@ -218,7 +218,8 @@ MS-Skills/
 │   ├── new-skill.sh         scaffold a new skill
 │   └── validate.sh          validate frontmatter and the plugin manifest
 ├── docs/                    authoring guidance
-└── .github/workflows/       CI: runs validate.sh
+├── .github/workflows/       CI: runs validate.sh
+└── CLAUDE.md                rules for agent sessions working on this repo
 ```
 
 A skill is a folder containing `SKILL.md` and, where needed, UPPERCASE sibling
