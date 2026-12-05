@@ -6,7 +6,6 @@ This repo is the `ms-skills` plugin: a library of short Markdown skills. These r
 
 - Follow [CONTRIBUTING.md](./CONTRIBUTING.md) and [docs/authoring-guide.md](./docs/authoring-guide.md) for every skill change: layout, frontmatter, naming and the PR checklist.
 - Use the `skill-creator` skill when writing or reworking a skill.
-- Refer to another skill by name, never as a bare slash command.
 
 ## What goes under `skills/`
 
