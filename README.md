@@ -126,6 +126,12 @@ diff, `lean-code-reviewer` reviews a whole codebase, and Claude Code's built-in
 | [teach](./skills/productivity/teach/) | slash | Learn a skill or concept across multiple sessions |
 | [skill-creator](./skills/productivity/skill-creator/) | auto | Principles and vocabulary for writing and testing skills |
 
+### Explainers
+
+| Skill | Invocation | Purpose |
+|---|---|---|
+| [visualize](./skills/productivity/visualize/) | auto | Build a standalone, offline HTML explainer — a 3D cutaway or a 2D step-through instrument — with the [MS-Visualize](https://github.com/matheus-sancha/MS-Visualize) engine |
+
 ### Flutter
 
 | Skill | Invocation | Purpose |
@@ -195,6 +201,9 @@ paths.
   `to-tickets`, `wayfinder`, `open-pr`) use the [GitHub CLI](https://cli.github.com/),
   or the GitHub MCP tools where `gh` is unavailable.
 - The Flutter skills assume a Flutter SDK on the path.
+- `visualize` clones its engine to `~/.ms-visualize/engine` on first use and
+  needs git, Node.js 24 or later, and Chrome or Chromium. Outside a Claude Code
+  cloud session, set `CHROME_PATH` to the browser's executable.
 
 ## Repository layout
 

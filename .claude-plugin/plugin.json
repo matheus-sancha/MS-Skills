@@ -31,6 +31,7 @@
     "./skills/productivity/research",
     "./skills/productivity/skill-creator",
     "./skills/productivity/teach",
+    "./skills/productivity/visualize",
     "./skills/productivity/wayfinder",
     "./skills/productivity/which-skill"
   ]
