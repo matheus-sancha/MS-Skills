@@ -39,7 +39,7 @@ Turn a one-line request ("explain how X works") into one **explainer**: a standa
    The router picks the engine from the topic. Pass `--engine` when it refuses a low-confidence topic, or when its pick breaks the rule above.
    _Done when_: `$W` holds `model.mjs`, `model.test.mjs`, `scene.mjs` and `build.mjs`.
 
-4. **Build.** Write the four files per `studio-qa.md` Stage 2, iterating until this exits 0:
+4. **Build.** Write the four files per `studio-qa.md` Stage 2, then run this, fixing until it exits 0 (the limit is under Two strikes):
    ```sh
    node --test "$W/model.test.mjs" && node "$W/build.mjs"
    ```
@@ -78,12 +78,13 @@ Turn a one-line request ("explain how X works") into one **explainer**: a standa
    _Done when_: the chain exits 0.
 
 9. **Deliver.** Report the page's path, its engine, `$W/review.json`, and the pass line of steps 5, 7 and 8. When the request names a destination, copy the page there: one HTML file, nothing else from `$W` or `$VIZ`.
+   _Done when_: the report names all four, and the page is at the named destination, if one was named.
 
 ## Two strikes
 
-Every check and review is a **gate**: the install (step 1), the Chrome check (5), the review (6), the seal (7) and the final check (8). Step 4 is authoring, not a gate.
+Every check and review is a **gate**: the install (step 1), the Chrome check (5), the review (6), the seal (7) and the final check (8). Step 4 is authoring, not a gate, but it has a limit: five failed runs of its command in a row count as a second strike.
 
-A gate's first failure is a strike: fix the cause, then rerun from step 4 (from step 1 for the install). When the same gate fails a second time, anywhere in this build, stop: make no further fix and deliver no page. A round 2 review with blockers is the review's second strike. Report instead:
+A gate's first failure is a strike: fix the cause, then rerun from step 4 (from step 1 for the install). When the same gate fails a second time, anywhere in this build, stop: make no further fix and deliver no page. Review rounds count across the whole build, whatever sent it back to review: a seal or final-check failure makes the next review round 2, and a build that would need a third round stops there. Report instead:
 
 - the gate and the command that failed,
 - the lines of output that show the failure, or the verifiers' blockers,
