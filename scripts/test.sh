@@ -6,6 +6,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PYTHONDONTWRITEBYTECODE=1
+shopt -s nullglob
 
 for suite in "$REPO_ROOT"/tests/*/; do
   echo "Testing: $(basename "$suite")"

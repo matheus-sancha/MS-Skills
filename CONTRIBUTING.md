@@ -21,7 +21,7 @@ skills/
 
 Current categories: `engineering`, `productivity`. Add a new category directory if your skill doesn't fit.
 
-Two directories are deliberately **outside** `skills/`, because everything under
+Three directories are deliberately **outside** `skills/`, because everything under
 `skills/` gets installed as a live skill:
 
 - `templates/` — the worked example of a skill, not a skill to run.

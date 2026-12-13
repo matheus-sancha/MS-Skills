@@ -233,9 +233,9 @@ MS-Skills/
 └── CLAUDE.md                rules for agent sessions working on this repo
 ```
 
-A skill is a folder containing `SKILL.md` and, where needed, UPPERCASE sibling
-files that the agent reads only when a step calls for them, and a `scripts/`
-folder of standard-library Python that it runs.
+A skill is a folder containing `SKILL.md`. Where needed, it also holds UPPERCASE
+sibling files that the agent reads only when a step calls for them, and a
+`scripts/` folder of standard-library Python that the agent runs.
 
 ## Authoring skills
 
