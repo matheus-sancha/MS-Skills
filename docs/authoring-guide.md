@@ -46,6 +46,6 @@ One topic per file, named for what it holds. No `references/` subfolder.
 
 ## Testing your skill
 
-1. Run `bash scripts/validate.sh` — checks frontmatter, name/directory match, and `.claude-plugin/plugin.json`.
+1. Run `bash scripts/validate.sh` — checks frontmatter, name/directory match, file layout, and `.claude-plugin/plugin.json`. If the skill has `scripts/`, also run `bash scripts/test.sh`.
 2. Link the skill locally (`scripts/link-skills.ps1` on Windows, `scripts/link-skills.sh` elsewhere) and invoke it.
 3. For wording meant to change behaviour, follow [`TESTING.md`](../skills/productivity/skill-creator/TESTING.md): compare against a run without the guidance.

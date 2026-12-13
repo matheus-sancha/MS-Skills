@@ -9,14 +9,15 @@ This repo is the `ms-skills` plugin: a library of short Markdown skills. These r
 
 ## What goes under `skills/`
 
-Everything under `skills/` installs as a live skill. Only `SKILL.md` and its UPPERCASE reference files go there.
+Everything under `skills/` installs as a live skill. Only `SKILL.md`, its UPPERCASE reference files and, where the skill runs code, a flat `scripts/` folder of standard-library Python go there.
 
-- No code dependencies, no `package.json`, no build output.
+- No code dependencies: no dependency manifest (`requirements.txt`, `pyproject.toml`, `package.json`, `setup.py`), no third-party packages, no build output.
+- Tests for a skill's scripts live outside `skills/`, in `tests/<skill-name>/`.
 - Engine code belongs in its own repo. The `visualize` skill's engine lives in `matheus-sancha/MS-Visualize`.
 
 ## Before opening a PR
 
-Run `bash scripts/validate.sh`. It must pass; CI runs the same check on every PR.
+Run `bash scripts/validate.sh` and `bash scripts/test.sh`. Both must pass; CI runs the same checks on every PR.
 
 ## This repo is public
 

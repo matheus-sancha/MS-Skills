@@ -225,20 +225,24 @@ MS-Skills/
 │   ├── link-skills.sh       symlink installer for macOS and Linux
 │   ├── list-skills.sh       list every skill in the repo
 │   ├── new-skill.sh         scaffold a new skill
-│   └── validate.sh          validate frontmatter and the plugin manifest
+│   ├── test.sh              run the Python tests under tests/
+│   └── validate.sh          validate frontmatter, skill layout and the plugin manifest
+├── tests/                   tests for skills' scripts; not installed
 ├── docs/                    authoring guidance
-├── .github/workflows/       CI: runs validate.sh
+├── .github/workflows/       CI: runs validate.sh and test.sh
 └── CLAUDE.md                rules for agent sessions working on this repo
 ```
 
 A skill is a folder containing `SKILL.md` and, where needed, UPPERCASE sibling
-files that the agent reads only when a step calls for them.
+files that the agent reads only when a step calls for them, and a `scripts/`
+folder of standard-library Python that it runs.
 
 ## Authoring skills
 
 ```bash
 bash scripts/new-skill.sh     # scaffold
 bash scripts/validate.sh      # check before committing
+bash scripts/test.sh          # run the Python tests
 ```
 
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — layout, frontmatter, and the checklist.

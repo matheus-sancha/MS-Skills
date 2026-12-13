@@ -11,7 +11,9 @@ skills/
 └── engineering/
 │   └── my-skill/
 │       ├── SKILL.md           # Required
-│       └── FORMATS.md         # Optional: reference file, UPPERCASE, next to SKILL.md
+│       ├── FORMATS.md         # Optional: reference file, UPPERCASE, next to SKILL.md
+│       └── scripts/           # Optional: standard-library Python the skill runs
+│           └── parse.py
 └── productivity/
     └── my-other-skill/
         └── SKILL.md
@@ -24,6 +26,11 @@ Two directories are deliberately **outside** `skills/`, because everything under
 
 - `templates/` — the worked example of a skill, not a skill to run.
 - `docs/` — guidance for humans writing skills.
+- `tests/` — tests for skills' scripts, one folder per skill (`tests/<skill-name>/`).
+
+### Scripts
+
+A skill that runs code keeps it in a flat `scripts/` folder of `.py` files that use the Python standard library only. No dependency manifest (`requirements.txt`, `pyproject.toml`, `package.json`, `setup.py`) and no other file types: the skill must run wherever it is installed, with nothing to install first. Test the scripts with `unittest` in `tests/<skill-name>/`.
 
 ## Skill format
 
@@ -75,15 +82,17 @@ Refer to another skill by name ("the `research` skill"), never as a bare slash c
 | `scripts/link-skills.sh` | **macOS/Linux** — same, via `ln -s`. On Windows it silently *copies*; use the `.ps1` instead |
 | `scripts/list-skills.sh` | List all `SKILL.md` paths in the repo |
 | `scripts/new-skill.sh` | Scaffold a new skill interactively |
-| `scripts/validate.sh` | Validate all `SKILL.md` files for required fields |
+| `scripts/test.sh` | Run the Python tests, one `unittest` suite per folder under `tests/` |
+| `scripts/validate.sh` | Validate every skill's frontmatter, file layout and manifest entry |
 
 ## Validate before opening a PR
 
 ```bash
 bash scripts/validate.sh
+bash scripts/test.sh
 ```
 
-Checks that every `SKILL.md` has the required fields, that directory names match the `name:` field, and that `.claude-plugin/plugin.json` lists exactly the skills on disk. CI runs this automatically on all PRs.
+`validate.sh` checks that every `SKILL.md` has the required fields, that directory names match the `name:` field, that a skill holds only `SKILL.md`, UPPERCASE `.md` reference files and `scripts/*.py`, and that `.claude-plugin/plugin.json` lists exactly the skills on disk. `test.sh` runs the Python tests under `tests/`. CI runs both on all PRs.
 
 ## PR checklist
 
@@ -91,6 +100,7 @@ Checks that every `SKILL.md` has the required fields, that directory names match
 - [ ] Directory name matches `name:` in frontmatter
 - [ ] `description:` is present — triggers for a model-invoked skill, a one-line summary for a slash-only one
 - [ ] Reference files are UPPERCASE siblings of `SKILL.md`; other skills are referenced by name
+- [ ] Scripts, if any, are standard-library Python in `scripts/`, tested under `tests/<skill-name>/`
 - [ ] Skill path added to `"skills"` in `.claude-plugin/plugin.json`
-- [ ] `bash scripts/validate.sh` passes locally
+- [ ] `bash scripts/validate.sh` and `bash scripts/test.sh` pass locally
 - [ ] `README.md` skills table updated with the new entry
