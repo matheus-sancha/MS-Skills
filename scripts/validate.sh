@@ -49,6 +49,26 @@ while IFS= read -r skill_file; do
 
 done < <(find "$REPO_ROOT/skills" -name "SKILL.md" | sort)
 
+# ── Skill file layout ──────────────────────────────────────────────────────────
+
+# Everything under skills/ installs as a live skill, so a skill holds only
+# SKILL.md, UPPERCASE reference files next to it, and a flat scripts/ folder of
+# standard-library Python: no dependency manifest. __pycache__ is Python's own
+# output from a local run (and git-ignored), so it is skipped.
+echo "Checking: skill file layout"
+while IFS= read -r path; do
+  rel="${path#skills/}"
+  skill="$(cut -d/ -f1-2 <<< "$rel")"
+  inner="${rel#"$skill"/}"
+  if [[ "$inner" == "$rel" || ! -f "$REPO_ROOT/skills/$skill/SKILL.md" ]]; then
+    error "$path is not inside a skill folder (skills/<category>/<skill-name>/)"
+  elif [[ "$(basename "$inner")" =~ ^(requirements\.txt|pyproject\.toml|package\.json|setup\.py)$ ]]; then
+    error "$path is a dependency manifest; skill scripts use the Python standard library only"
+  elif [[ ! "$inner" =~ ^[A-Z0-9][A-Z0-9_-]*\.md$ && ! "$inner" =~ ^scripts/[^/]+\.py$ ]]; then
+    error "$path is not an allowed skill file: only SKILL.md, UPPERCASE .md reference files and scripts/*.py"
+  fi
+done < <(cd "$REPO_ROOT" && find skills -name __pycache__ -prune -o -type f -print | sort)
+
 # ── Cross-skill checks ─────────────────────────────────────────────────────────
 
 # Harness skill directories are flat, so two skills in different categories
