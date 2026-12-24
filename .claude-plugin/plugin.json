@@ -21,6 +21,7 @@
     "./skills/engineering/resolving-merge-conflicts",
     "./skills/engineering/review-changes",
     "./skills/engineering/ship",
+    "./skills/engineering/step-reader",
     "./skills/engineering/test-strategy",
     "./skills/engineering/to-spec",
     "./skills/engineering/to-tickets",

@@ -132,6 +132,12 @@ diff, `lean-code-reviewer` reviews a whole codebase, and Claude Code's built-in
 |---|---|---|
 | [visualize](./skills/productivity/visualize/) | auto | Build a standalone, offline HTML explainer — a 3D cutaway or a 2D step-through instrument — with the [MS-Visualize](https://github.com/matheus-sancha/MS-Visualize) engine |
 
+### CAD files
+
+| Skill | Invocation | Purpose |
+|---|---|---|
+| [step-reader](./skills/engineering/step-reader/) | auto | Say what a STEP file (ISO 10303-21) holds: part, assembly or 2D drawing, its schema, units and product tree |
+
 ### Flutter
 
 | Skill | Invocation | Purpose |
@@ -204,6 +210,7 @@ paths.
 - `visualize` clones its engine to `~/.ms-visualize/engine` on first use and
   needs git, Node.js 24 or later, and Chrome or Chromium. Outside a Claude Code
   cloud session, set `CHROME_PATH` to the browser's executable.
+- `step-reader` needs Python 3, and no packages.
 
 ## Repository layout
 
