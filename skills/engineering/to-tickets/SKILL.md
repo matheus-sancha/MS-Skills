@@ -40,17 +40,20 @@ _Done when_: every user story and implementation decision in the spec is covered
 
 ### 3. Get the list approved
 
-Show a numbered list — per ticket: **title**, **blocked by**, **what it delivers** end to end. Ask whether the granularity is right, whether each edge is real, and what to merge or split. Iterate.
+Show a numbered list — per ticket: **title**, **blocked by**, **what it delivers** end to end, and the mark **`by-hand`** when it is the user's own work: it needs something only they can give (their account, their device, a purchase, a decision), or they said they will do it themselves. Ask whether the granularity is right, whether each edge is real, what to merge or split, and whether the `by-hand` marks are right, even when no ticket has one. Iterate.
 
-_Done when_: the user has approved the list. Create nothing before that.
+**`by-hand`** is the label for a ticket the user does, alone or in a live session with an agent, so unattended runs skip it; only the user, or a live session with the user, adds it.
+
+_Done when_: the user has approved the list and confirmed its `by-hand` marks. Create nothing before that.
 
 ### 4. Publish
 
 Write each body per [TICKET-FORMAT.md](TICKET-FORMAT.md). Then, with the commands in [GITHUB.md](../../productivity/wayfinder/GITHUB.md) (read it first — the relationship endpoints want the database id), using the spec where it says map:
 
-1. Create every ticket, blockers first.
-2. Second pass: make each a sub-issue of the spec, then wire each blocked-by edge.
+1. If any ticket is marked `by-hand` and the repo lacks the label, create it: `gh api -X POST repos/$R/labels -f name=by-hand -f color=ededed` (422 = already exists, fine).
+2. Create every ticket, blockers first, each marked one with the `by-hand` label in the same call.
+3. Second pass: make each a sub-issue of the spec, then wire each blocked-by edge.
 
 Leave the spec issue's body and state alone.
 
-_Done when_: every approved ticket exists as a sub-issue of the spec, every edge is wired, and the frontier query from GITHUB.md, run against the spec, returns the tickets with no blockers. Report them by title — that is where the `implement` skill starts.
+_Done when_: every approved ticket exists as a sub-issue of the spec, every edge is wired, the tickets confirmed as `by-hand` and no others carry that label, and the frontier query from GITHUB.md, run against the spec, returns the tickets with no blockers. Report them by title — that is where the `implement` skill starts.
