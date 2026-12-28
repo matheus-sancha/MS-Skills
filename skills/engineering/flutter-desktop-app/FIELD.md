@@ -63,7 +63,7 @@ Rules for both:
 
 - **Remember the window.** Windows does not do this for an application, so without it every launch opens at the hardcoded size from `windows/runner/main.cpp` and starts with a manual maximise, several times a day, for months. Store the frame as a small JSON file beside the database rather than in the settings table — window chrome is not domain state, and putting it there means a schema migration every time you add a field to it. Keep the unmaximised bounds even while maximised, so unmaximising lands somewhere sensible, and fall back to a default when the stored position no longer overlaps a display that exists.
 - **Set a minimum size** below which the densest screen cannot lay out its columns. Refusing to shrink beats presenting something unusable.
-- **Bind the primary repeated action to a key.** The thing a user does hundreds of times per session is the thing that must not require aiming a mouse at a row.
+- **Bind the primary repeated action to a key, and keep its button.** The thing a user does hundreds of times per session must not require aiming a mouse at a row; a user who doesn't know the key still has to see it there.
 - **Recover work left in progress.** If the app can be closed mid-operation, detect that on the next launch and offer to resume or discard, rather than leaving an inconsistent row behind and no way to mention it.
 
 ## Render tools live in `test/`

@@ -7,7 +7,7 @@ description: Blueprint for a local-first Flutter app shipped to users as a plain
 
 A **local-first** Flutter app — no accounts, no server, no sync — that reaches users as a **drop**: a plain zip they unzip anywhere and run. Two consequences of that setup drive every rule below. You cannot push a fix, so a bad drop lives on someone's PC until they ask for another. And nobody is watching the app run, so the only evidence you will ever get is what the build wrote down about itself.
 
-Worked example, if present on this machine: `C:\src\Chronus`. Read it when a rule here needs one; the rules stand without it.
+Worked examples: [Chronus](https://github.com/matheus-sancha/Chronus) and [FlowMap](https://github.com/matheus-sancha/FlowMap). Read one when a rule here needs it; the rules stand without them.
 
 ## The shape
 
@@ -42,9 +42,9 @@ Reads are `Stream`s off the database, not futures. The UI is driven by the table
 A decision that took thought gets a doc comment naming the alternative and why it lost, on the code that embodies the decision — not in a commit message nobody will find:
 
 ```dart
-/// _Rejected: `package_info_plus` reading `pubspec.yaml`._ Its `1.0.0+1`
-/// does not yet mean what the release plan means by v1, so showing a semver
-/// would claim something untrue.
+/// _Rejected: `package_info_plus` reading `pubspec.yaml`._ An async platform
+/// call for a string a constant holds, and the packaging script would still
+/// need something to parse.
 ```
 
 `docs/DESIGN.md` is the single source of truth for intended behaviour, cited from code by section number (`(DESIGN.md §<n>)`). Read it before changing behaviour; update it in the same commit that changes it.
@@ -55,5 +55,5 @@ A decision that took thought gets a doc comment naming the alternative and why i
 |---|---|
 | Scaffolding a new project, or adding a dependency | [KICKOFF.md](KICKOFF.md) |
 | Storage paths, schema changes, migrations, seeding | [DATA.md](DATA.md) |
-| Packaging, labelling and handing out a build | [DROP.md](DROP.md) |
+| Labelling, packaging and publishing a build | [DROP.md](DROP.md) |
 | Diagnostics, backups, window behaviour | [FIELD.md](FIELD.md) |

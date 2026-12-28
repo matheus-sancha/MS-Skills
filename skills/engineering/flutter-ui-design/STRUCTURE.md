@@ -23,6 +23,7 @@ Refactoring UI's core lesson: **don't eyeball, choose from a scale.** Every gap 
 ### Hierarchy
 
 - **Emphasise by de-emphasising.** One primary action per screen (a single `FilledButton`); everything else is `Outlined`/`Text`. Two competing primaries means neither reads as primary.
+- **Main actions stay in sight.** What a user came to the screen to do is a visible button where the work is, on every row it applies to, and still on screen at the minimum window size. A shortcut or a ⋯ menu may repeat it; only rare and destructive actions live in the menu alone.
 - **Weight and colour before size.** Secondary text is `onSurfaceVariant`, not merely smaller. Reserve large sizes for genuine headings.
 
 ### Density across breakpoints
@@ -33,21 +34,35 @@ Reflow, don't rescale. As width grows, add columns and whitespace rather than st
 
 ## Part 2 — Navigation
 
-Navigation is **adaptive by breakpoint** — same destinations, different chrome. Drive it off `LayoutBuilder`/`MediaQuery` width, and route with `go_router`.
+Everything there is to go to is in **one sidebar**, and everything about the open place is in **one header row**. Inside a project they replace the rail, the app bar and any second strip of tabs. Route with `go_router`.
 
-| Width | Pattern | Notes |
-|---|---|---|
-| **< 600 (compact / phone)** | `NavigationBar` (bottom) | 3–5 top destinations; thumb-reachable. Overflow → a "More" route, not a hamburger if avoidable. |
-| **600–1240 (medium / tablet, small desktop)** | `NavigationRail` | Icons + short labels at the side; frees vertical space. |
-| **> 1240 (expanded / desktop)** | Extended `NavigationRail` or persistent drawer | Labels always visible; supports denser info. The usual chrome for a maximised desktop window. |
+**The sidebar**, beside every screen, top to bottom:
+
+1. The app's mark and name.
+2. The open project (or whatever the app's top container is), as a menu or switcher.
+3. What is in it, one line each. This list scrolls; nothing below it does.
+4. At the foot, what belongs to no project: all projects, shared libraries, Settings.
+
+The user drags its right edge to resize it:
+
+- Start near 224–240 px and clamp to about 200–400, so the densest screen still lays out at the minimum window size.
+- Give the edge an 8 px grab area and the resize cursor. Measure from where the pointer went down, so an edge pulled past a limit is under the pointer again when it comes back. A double-click resets the width.
+- Save the width when the drag ends, in the window-geometry file (the `flutter-desktop-app` skill, `FIELD.md`), and restore it at launch.
+
+**The header row**, 56 px with a hairline under it, left to right:
+
+1. The path (project / item).
+2. The place's tabs, each one a route.
+3. The page's actions, with its one `FilledButton`.
+
+**On a phone (< 600 px)** the sidebar gives way to a bottom `NavigationBar` with 3–5 destinations.
 
 Rules:
 
-- **Destinations are stable across breakpoints.** Only the chrome changes; a user's mental model of "where things are" must not shift when the window resizes.
-- **One source of truth for the current destination.** `go_router`'s location drives the selected index in *every* variant — never track it separately per widget.
+- **One source of truth for the current destination.** `go_router`'s location drives what the sidebar highlights — never track it separately per widget.
+- **Places keep their state.** `StatefulNavigationShell` returns the user to the view they left, not to the top.
 - **Respect back/up.** Back reverses navigation history; up goes to the parent in the hierarchy. On desktop and web, the browser/OS back must work — use real routes, not `setState` page-swapping.
 - **Deep-link everything.** Every screen has a URL/route. No screen reachable only by tapping through — this is what makes back, refresh, and restore work.
-- **Don't nest bottom nav inside bottom nav.** One primary navigator; secondary navigation within a destination uses tabs or in-page routes.
 
 ---
 
