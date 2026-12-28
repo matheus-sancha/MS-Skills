@@ -9,7 +9,7 @@ The presentation-layer companion to `flutter-desktop-app`. That skill owns **whe
 
 The default look is **MS Engineering Labs**, shipped in [FlowMap](https://github.com/matheus-sancha/FlowMap) and [Chronus](https://github.com/matheus-sancha/Chronus): calm, neutral, content-first, with ink on light grey, hairlines instead of shadows, and colour only where it means something. This is the house default, not a mandate — if the project already has a brand, adopt its tokens but keep the systematic discipline below. What is *not* negotiable is the accessibility floor (see [AUDIT.md](AUDIT.md)).
 
-Rules are paraphrased from three authorities and credited where a rule derives from one: the **Material 3** spec (component behaviour, state layers, elevation, motion), **Refactoring UI** by Wathan & Schoger (proportion, scales, hierarchy, semantic colour), and **Apple's HIG** (cross-platform navigation and gesture expectation). Concrete numbers below are this skill's own, chosen to embody those ideas.
+Rules are paraphrased from three authorities and credited where a rule derives from one: the **Material 3** spec (component behaviour, state layers, elevation, motion), **Refactoring UI** by Wathan & Schoger (proportion, scales, hierarchy, semantic colour), and **Apple's HIG** (cross-platform navigation and gesture expectation). The palette, type sizes and radii are the design system's; the other numbers are this skill's own, chosen to embody those ideas.
 
 ## The one rule everything else serves
 

@@ -19,7 +19,7 @@ Run this against a screen when building one ("is it done?") or when asked why on
 
 ## Material 3 anti-defaults (see THEME.md §4)
 
-- [ ] **No generated colour** — every `ColorScheme` role is written; no `fromSeed`.
+- [ ] **No generated colour** — the `ColorScheme` roles in THEME.md §3 are all written; no `fromSeed`.
 - [ ] **No elevation soup** — layers separated by a hairline or a surface step, menus and dialogs included; no shadows.
 - [ ] **No over-rounding** — radii pulled to the scale, not the bubbly M3 defaults.
 
@@ -33,7 +33,7 @@ Run this against a screen when building one ("is it done?") or when asked why on
 
 ## Navigation
 
-- [ ] **One sidebar, one header row** — no rail, app bar or second tab strip beside them; the sidebar resizes by its edge and remembers its width. Phones: `NavigationBar`.
+- [ ] **One sidebar, one header row** — inside a project, no rail, app bar or second tab strip beside them; the sidebar resizes by its edge and remembers its width. Phones: `NavigationBar`.
 - [ ] **Highlighted place driven by the router** (`go_router` location), single source of truth.
 - [ ] **Back/up behave correctly**; every screen is deep-linkable via a real route.
 

@@ -99,7 +99,7 @@ ColorScheme _scheme(Brightness b) {
     outline: p.inkMuted, // Material writes text in it: the legible grey
     outlineVariant: p.line,
     inverseSurface: p.ink, onInverseSurface: p.ground, inversePrimary: p.ground,
-    shadow: Colors.transparent, surfaceTint: Colors.transparent,
+    shadow: Colors.transparent, scrim: Colors.black, surfaceTint: Colors.transparent,
   );
 }
 
@@ -140,7 +140,7 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(foregroundColor: p.ink, shape: control)
-          .copyWith(side: ring(hairline)),
+          .copyWith(side: ring(BorderSide(color: p.inkMuted))),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(foregroundColor: p.ink, shape: control)

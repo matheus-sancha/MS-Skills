@@ -34,7 +34,7 @@ Reflow, don't rescale. As width grows, add columns and whitespace rather than st
 
 ## Part 2 — Navigation
 
-Everything there is to go to is in **one sidebar**, and everything about the open place is in **one header row**. Together they replace the rail, the app bar, the back arrow and any second strip of tabs. Route with `go_router`.
+Everything there is to go to is in **one sidebar**, and everything about the open place is in **one header row**. Inside a project they replace the rail, the app bar and any second strip of tabs. Route with `go_router`.
 
 **The sidebar**, beside every screen, top to bottom:
 
@@ -51,7 +51,7 @@ The user drags its right edge to resize it:
 
 **The header row**, 56 px with a hairline under it, left to right:
 
-1. The path (project / item), each step before the last a link back.
+1. The path (project / item).
 2. The place's tabs, each one a route.
 3. The page's actions, with its one `FilledButton`.
 

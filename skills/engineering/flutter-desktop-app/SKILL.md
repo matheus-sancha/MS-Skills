@@ -42,9 +42,9 @@ Reads are `Stream`s off the database, not futures. The UI is driven by the table
 A decision that took thought gets a doc comment naming the alternative and why it lost, on the code that embodies the decision — not in a commit message nobody will find:
 
 ```dart
-/// _Rejected: `package_info_plus` reading `pubspec.yaml`._ Its `1.0.0+1`
-/// does not yet mean what the release plan means by v1, so showing a semver
-/// would claim something untrue.
+/// _Rejected: `package_info_plus` reading `pubspec.yaml`._ An async platform
+/// call for a string a constant holds, and the packaging script would still
+/// need something to parse.
 ```
 
 `docs/DESIGN.md` is the single source of truth for intended behaviour, cited from code by section number (`(DESIGN.md §<n>)`). Read it before changing behaviour; update it in the same commit that changes it.

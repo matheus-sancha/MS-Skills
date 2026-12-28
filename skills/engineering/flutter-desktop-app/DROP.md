@@ -11,9 +11,9 @@ A **drop** is one zip handed to one set of users. It has one label, one git tag,
 const kBuildLabel = '1.0.0';
 ```
 
-The label carries the version in `pubspec.yaml`, and a test or the packaging script fails when the two differ: Windows shows the pubspec one as the `.exe`'s own. Before 1.0.0, while a version would claim something you are not ready to claim, use the date (`2026-07-29`, with a letter suffix for a second drop that day). The packaging script *parses this file* rather than calling `Get-Date`.
+The label is the version in `pubspec.yaml`, and a test (or the packaging script) fails when the two differ: Windows shows the pubspec one as the `.exe`'s own. Before 1.0.0, while a version would claim something you are not ready to claim, use the date (`2026-07-29`, with a letter suffix for a second drop that day). The packaging script *parses this file* rather than calling `Get-Date`.
 
-_Rejected: `package_info_plus` reading `pubspec.yaml`._ An async platform call for a string a constant holds. _Rejected: stamping via `--dart-define`._ `flutter run` builds go anonymous, no test can pin the value, and forgetting the flag once produces an unidentifiable zip.
+_Rejected: `package_info_plus` reading `pubspec.yaml`._ An async platform call for a string a constant holds, and the script would still need something to parse. _Rejected: stamping via `--dart-define`._ `flutter run` builds go anonymous, no test can pin the value, and forgetting the flag once produces an unidentifiable zip.
 
 ## The packaging script
 
@@ -57,6 +57,6 @@ Then hand the user these steps, all in the browser, with the real names and link
 
 1. **Actions →** the workflow **→ Run workflow**, on `main`, once its checks are green.
 2. Download the artifact from the finished run and unzip it **once**: GitHub wraps artifacts in a zip of their own, and the zip inside is the drop.
-3. **Releases → Draft a new release.** Create the tag, with the commit the run built as its target, not whatever `main` is by now. Attach the drop, put its SHA-256 in the notes, publish.
+3. **Releases → Draft a new release.** Create the tag, with the commit the run built as its target, not whatever `main` is by now. Attach the drop, put the SHA-256 from the run's log in the notes, publish.
 
 The tag is `v<version>`, or `preview/<date>` before 1.0.0. The label is what a user says out loud; the tag is what turns it back into code.
