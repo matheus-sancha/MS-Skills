@@ -119,6 +119,7 @@ diff, `lean-code-reviewer` reviews a whole codebase, and Claude Code's built-in
 | Skill | Invocation | Purpose |
 |---|---|---|
 | [which-skill](./skills/productivity/which-skill/) | slash | Route to the right skill, and decide when to continue, clear, compact, or hand off |
+| [project-setup](./skills/productivity/project-setup/) | auto | Set up a new claude.ai project: its repo, its instructions, and the steps by which it joins your home repo |
 | [wayfinder](./skills/productivity/wayfinder/) | slash | Plan work too big for one session as a map of tickets on GitHub Issues |
 | [research](./skills/productivity/research/) | auto | Investigate a question against primary sources, captured as a cited Markdown file |
 | [handoff](./skills/productivity/handoff/) | slash | Compact the conversation into a handoff document for another session |
@@ -211,6 +212,9 @@ paths.
   needs git, Node.js 24 or later, and Chrome or Chromium. Outside a Claude Code
   cloud session, set `CHROME_PATH` to the browser's executable.
 - `step-reader` needs Python 3, and no packages.
+- `project-setup` runs in a claude.ai project's chat and reads a home repo with
+  an onboarding page. It names the author's own, so give it yours when it asks
+  for access to that one.
 
 ## Repository layout
 
