@@ -7,7 +7,7 @@ description: Blueprint for a local-first Flutter app shipped to users as a plain
 
 A **local-first** Flutter app — no accounts, no server, no sync — that reaches users as a **drop**: a plain zip they unzip anywhere and run. Two consequences of that setup drive every rule below. You cannot push a fix, so a bad drop lives on someone's PC until they ask for another. And nobody is watching the app run, so the only evidence you will ever get is what the build wrote down about itself.
 
-Worked example, if present on this machine: `C:\src\Chronus`. Read it when a rule here needs one; the rules stand without it.
+Worked examples: [Chronus](https://github.com/matheus-sancha/Chronus) and [FlowMap](https://github.com/matheus-sancha/FlowMap). Read one when a rule here needs it; the rules stand without them.
 
 ## The shape
 
@@ -55,5 +55,5 @@ A decision that took thought gets a doc comment naming the alternative and why i
 |---|---|
 | Scaffolding a new project, or adding a dependency | [KICKOFF.md](KICKOFF.md) |
 | Storage paths, schema changes, migrations, seeding | [DATA.md](DATA.md) |
-| Packaging, labelling and handing out a build | [DROP.md](DROP.md) |
+| Labelling, packaging and publishing a build | [DROP.md](DROP.md) |
 | Diagnostics, backups, window behaviour | [FIELD.md](FIELD.md) |

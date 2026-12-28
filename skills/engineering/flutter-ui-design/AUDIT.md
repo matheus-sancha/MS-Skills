@@ -15,13 +15,12 @@ Run this against a screen when building one ("is it done?") or when asked why on
 - [ ] **No ad-hoc radii.** All `BorderRadius`/`shape` values come from `Radii.*`; count the distinct radii on screen — more than the scale means drift.
 - [ ] **No literal colours in widgets.** No `Color(0xFF...)` outside the token/theme files; widgets read `Theme.of(context).colorScheme` / semantic tokens.
 - [ ] **No hardcoded `fontSize`.** Text uses `textTheme` roles; hierarchy from role + weight + colour.
-- [ ] **≤ 2 font weights, ≤ 2 families.**
+- [ ] **One family, and only the ramp's weights** (400/500/600).
 
 ## Material 3 anti-defaults (see THEME.md §4)
 
-- [ ] **Seed is not the default purple.**
-- [ ] **Surfaces aren't tinted mud** — `scaffoldBackgroundColor` set; surface roles chosen deliberately.
-- [ ] **No elevation soup** — separation via `outlineVariant` borders / flat surfaces; real shadow only for floating layers.
+- [ ] **No generated colour** — every `ColorScheme` role is written; no `fromSeed`.
+- [ ] **No elevation soup** — layers separated by a hairline or a surface step, menus and dialogs included; no shadows.
 - [ ] **No over-rounding** — radii pulled to the scale, not the bubbly M3 defaults.
 
 ## Proportion & hierarchy
@@ -29,12 +28,13 @@ Run this against a screen when building one ("is it done?") or when asked why on
 - [ ] **Generous, grouped whitespace** — related items close, groups separated; content doesn't touch edges.
 - [ ] **Line length constrained** (~60–75ch for body).
 - [ ] **Exactly one primary action** per screen; secondary actions are visually subordinate.
+- [ ] **Main actions stay in sight** — list what a user comes to this screen to do; each has a visible button at the minimum window size, not only a shortcut or a menu entry.
 - [ ] **Layout reflows, not rescales,** across breakpoints.
 
 ## Navigation
 
-- [ ] **Adaptive chrome** — `NavigationBar` < 600, `NavigationRail` 600–1240, extended rail/drawer > 1240 — with **stable destinations**.
-- [ ] **Selected destination driven by the router** (`go_router` location), single source of truth.
+- [ ] **One sidebar, one header row** — no rail, app bar or second tab strip beside them; the sidebar resizes by its edge and remembers its width. Phones: `NavigationBar`.
+- [ ] **Highlighted place driven by the router** (`go_router` location), single source of truth.
 - [ ] **Back/up behave correctly**; every screen is deep-linkable via a real route.
 
 ## App flow

@@ -7,7 +7,7 @@ The set that carries a local-first desktop app. Add to it reluctantly: every pac
 | Need | Package |
 |---|---|
 | State | `flutter_riverpod`, `riverpod_annotation`, `riverpod_generator` |
-| Database | `drift`, `sqlite3_flutter_libs`, `drift_dev`, `sqlite3` (dev, for migration fixtures) |
+| Database | `drift`, `drift_dev`, `sqlite3` 3.x, which bundles SQLite itself (`sqlite3_flutter_libs` is end of life) |
 | Paths | `path_provider`, `path` |
 | Routing | `go_router` |
 | Ids | `uuid` |

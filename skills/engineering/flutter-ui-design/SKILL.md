@@ -7,7 +7,7 @@ description: Look and feel of a Flutter UI. Use when building or theming a Flutt
 
 The presentation-layer companion to `flutter-desktop-app`. That skill owns **where widgets live and how data flows**; this one owns **how they look and feel**. Reach for it while building a screen, while wiring `ThemeData`, while choosing navigation — and to audit a screen that looks off.
 
-The default aesthetic is **calm, minimal, content-first**: generous whitespace, one accent over neutrals, few weights, low chrome, motion that earns its place. This is the house default, not a mandate — if the project already has a brand, adopt its tokens but keep the systematic discipline below. What is *not* negotiable is the accessibility floor (see [AUDIT.md](AUDIT.md)).
+The default look is **MS Engineering Labs**, shipped in [FlowMap](https://github.com/matheus-sancha/FlowMap) and [Chronus](https://github.com/matheus-sancha/Chronus): calm, neutral, content-first, with ink on light grey, hairlines instead of shadows, and colour only where it means something. This is the house default, not a mandate — if the project already has a brand, adopt its tokens but keep the systematic discipline below. What is *not* negotiable is the accessibility floor (see [AUDIT.md](AUDIT.md)).
 
 Rules are paraphrased from three authorities and credited where a rule derives from one: the **Material 3** spec (component behaviour, state layers, elevation, motion), **Refactoring UI** by Wathan & Schoger (proportion, scales, hierarchy, semantic colour), and **Apple's HIG** (cross-platform navigation and gesture expectation). Concrete numbers below are this skill's own, chosen to embody those ideas.
 
@@ -24,16 +24,16 @@ The default scales (all overridable; each maps to a Material 3 role):
 | Token | Scale | Note |
 |---|---|---|
 | **Spacing** | `4 · 8 · 12 · 16 · 24 · 32 · 48 · 64` | 8-dp rhythm; 4 for tight pairs. Nothing off-ramp. |
-| **Radius** | `4 · 8 · 12 · 16 · full` | One family. Pick per component role, not per whim. |
-| **Type** | ~1.2 ratio onto M3 roles (display → label) | Max **2** weights. Hierarchy from size + weight + colour, not from many fonts. |
+| **Radius** | `2 · 6 · full` | Controls, cards, dots. Everything else is square. |
+| **Type** | Inter, `12 · 14 · 16 · 20 · 28 · 40 · 64` onto M3 roles | One family, weights 400/500/600. Hierarchy from size + weight + colour. |
 | **Motion** | `100 · 200 · 300 ms`, emphasized easing | Enter/exit only where it clarifies. No decorative animation. |
-| **Colour** | one seed (**not** default purple) + neutral surfaces + semantic success/warning/error | Both themes from this one seed. |
+| **Colour** | neutral surfaces and ink + `danger` · `gain` · `signal` | Written for both themes, never generated from a seed. |
 
 [THEME.md](THEME.md) turns these into a working `ThemeData`/`ColorScheme` and lists the Material 3 anti-defaults that separate a beautiful Flutter app from a stock demo.
 
 ## Dependencies
 
-Endorsed: **`go_router`** for navigation (matches `flutter-desktop-app`, so the two skills compose on a real project), and optionally **`google_fonts`** for the type ramp. Everything else — the `ColorScheme`, tokens, components — is hand-rolled, on purpose: the skill teaches understanding your own theme, not outsourcing it to `flex_color_scheme`. Examples stay valid on a no-package project.
+Endorsed: **`go_router`** for navigation (matches `flutter-desktop-app`, so the two skills compose on a real project). The font is a bundled asset. Everything else — the `ColorScheme`, tokens, components — is hand-rolled, on purpose: the skill teaches understanding your own theme, not outsourcing it to `flex_color_scheme`. Examples stay valid on a no-package project.
 
 ## When to read what
 
