@@ -1,0 +1,172 @@
+{
+  "part": "part-03",
+  "units": "mm",
+  "standard": "ASME Y14.5-2018",
+  "dimensions": [
+    {
+      "feature": "edge B to bore",
+      "value": 50,
+      "tolerance": null,
+      "basic": true,
+      "reference": false
+    },
+    {
+      "feature": "edge C to bore",
+      "value": 30,
+      "tolerance": null,
+      "basic": true,
+      "reference": false
+    },
+    {
+      "feature": "overall length",
+      "value": 100,
+      "tolerance": "±0.2",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "overall width",
+      "value": 60,
+      "tolerance": "±0.2",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "edge B to first hole column",
+      "value": 15,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "hole spacing along the length",
+      "value": 70,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "edge C to first hole row",
+      "value": 10,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "hole spacing along the width",
+      "value": 40,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "thickness",
+      "value": 20,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "clearance holes",
+      "text": "4X ⌀6.6 ±0.1 THRU",
+      "value": 6.6,
+      "tolerance": "±0.1",
+      "count": 4
+    },
+    {
+      "feature": "bore",
+      "text": "⌀20 +0.021/0 THRU",
+      "value": 20,
+      "tolerance": "+0.021/0"
+    },
+    {
+      "feature": "pocket",
+      "text": "POCKET 44 X 34 X 8 DEEP, 4X R6, CENTERED ON BORE",
+      "length": 44,
+      "width": 34,
+      "depth": 8,
+      "corner_radius": 6
+    }
+  ],
+  "frames": [
+    {
+      "feature": "clearance holes",
+      "characteristic": "position",
+      "tolerance": 0.2,
+      "diameter_zone": true,
+      "material_condition": "MMC",
+      "datums": [
+        "A",
+        "B",
+        "D"
+      ]
+    },
+    {
+      "feature": "bore",
+      "characteristic": "perpendicularity",
+      "tolerance": 0.03,
+      "diameter_zone": true,
+      "material_condition": null,
+      "datums": [
+        "A"
+      ]
+    },
+    {
+      "feature": "bore",
+      "characteristic": "position",
+      "tolerance": 0.1,
+      "diameter_zone": true,
+      "material_condition": null,
+      "datums": [
+        "A",
+        "B",
+        "C"
+      ]
+    },
+    {
+      "feature": "bottom face",
+      "characteristic": "flatness",
+      "tolerance": 0.05,
+      "diameter_zone": false,
+      "material_condition": null,
+      "datums": []
+    }
+  ],
+  "datums": [
+    {
+      "letter": "A",
+      "feature": "bottom face"
+    },
+    {
+      "letter": "B",
+      "feature": "left edge"
+    },
+    {
+      "letter": "C",
+      "feature": "front edge"
+    }
+  ],
+  "notes": [
+    "MATERIAL: AL 6061-T6",
+    "UNLESS OTHERWISE SPECIFIED: ±0.2, ANGLES ±0.5°",
+    "FINISH: Ra 3.2 µm",
+    "DIMS IN MM. ASME Y14.5-2018"
+  ],
+  "faults": [
+    {
+      "kind": "undefined datum",
+      "where": "position frame on the 4 holes",
+      "why": "Refers to datum D, which no feature on the sheet defines",
+      "needs_model": false
+    },
+    {
+      "kind": "missing basic dimensions",
+      "where": "hole locations",
+      "why": "Position tolerance, but the locating dimensions are plus/minus, not basic",
+      "needs_model": false
+    }
+  ],
+  "acceptable_flags": [
+    "Bore tolerance is tighter than the generic ±0.13 mm guide; normal for a fit"
+  ]
+}
