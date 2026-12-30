@@ -1,0 +1,98 @@
+{
+  "part": "part-02",
+  "units": "mm",
+  "standard": "ASME Y14.5-2018",
+  "dimensions": [
+    {
+      "feature": "left journal length",
+      "value": 30,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "body length",
+      "value": 50,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "right journal length",
+      "value": 30,
+      "tolerance": null,
+      "basic": false,
+      "reference": true
+    },
+    {
+      "feature": "overall length",
+      "value": 110,
+      "tolerance": "±0.2",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "left journal",
+      "text": "⌀20 0/-0.013",
+      "value": 20,
+      "tolerance": "0/-0.013"
+    },
+    {
+      "feature": "right journal",
+      "text": "⌀20 0/-0.013",
+      "value": 20,
+      "tolerance": "0/-0.013"
+    },
+    {
+      "feature": "body",
+      "text": "⌀30 ±0.05",
+      "value": 30,
+      "tolerance": "±0.05"
+    },
+    {
+      "feature": "tapped hole",
+      "text": "M8 X 1.25 - 6H, 16 DEEP",
+      "thread": "M8x1.25-6H",
+      "depth": 16
+    },
+    {
+      "feature": "end chamfers",
+      "text": "2X 1 X 45° CHAMFER",
+      "size": 1,
+      "angle": 45,
+      "count": 2
+    }
+  ],
+  "frames": [
+    {
+      "feature": "body",
+      "characteristic": "circular runout",
+      "tolerance": 0.02,
+      "diameter_zone": false,
+      "material_condition": null,
+      "datums": [
+        "A-B"
+      ]
+    }
+  ],
+  "datums": [
+    {
+      "letter": "A",
+      "feature": "left journal axis"
+    },
+    {
+      "letter": "B",
+      "feature": "right journal axis"
+    }
+  ],
+  "notes": [
+    "MATERIAL: AL 6061-T6",
+    "UNLESS OTHERWISE SPECIFIED: ±0.2, ANGLES ±0.5°",
+    "FINISH: Ra 3.2 µm",
+    "DIMS IN MM. ASME Y14.5-2018"
+  ],
+  "faults": [],
+  "acceptable_flags": [
+    "Journal tolerances and length-to-diameter ratio pass generic guides; normal for a shaft"
+  ]
+}

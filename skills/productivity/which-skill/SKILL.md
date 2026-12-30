@@ -52,6 +52,7 @@ Reach for these directly when the words or the shape, not the process, are the p
 - **`flutter-desktop-app`** — scaffolding, structuring, or packaging a local-first Flutter app for Windows.
 - **`flutter-ui-design`** — theming, laying out, or auditing Flutter UI.
 - **`step-reader`** — what a STEP file from a CAD tool holds.
+- **`dfx-review`** — the tolerance frames in a DXF or STEP file, and checks of tolerances, roughness and dimension chains.
 - **`teach`** — learn a concept over several sessions.
 - **`skill-creator`** — write or edit a skill.
 

@@ -1,0 +1,383 @@
+"""Checks sizes against tolerance grades, roughness limits and dimension chains, and prints findings as JSON.
+
+    python3 check_limits.py <review.json> [--shop <shop.json>]
+
+Input, the review's JSON. Only `units` and `dimensions` are needed:
+    units              "mm" or "inch", for every size and tolerance
+    dimensions         [{feature, value, tolerance, basic, reference, unsure, place, ra, made_by}]
+        tolerance      as drawn: "±0.05", "0/-0.013" or "+0.021/0". null means the general one
+        ra             the roughness Ra asked of this feature, in µm, or in µin on an inch drawing
+        made_by        turned, bored, reamed, milled, drilled or ground
+                       Leave angles out: every value is read as a length.
+    general_tolerance  for sizes without their own, such as "±0.2"
+    general_ra         for features without their own, except basic and reference sizes
+    chains             [{name, parts, overall}]: `feature` names of sizes along one line that
+                       should add up to the overall size
+
+Shop limits, each optional, and each one wins over the generic limit:
+    shop, units        the shop's name, and "mm" or "inch" for its limits
+    routine_tolerance  held every day, written as on a drawing, such as "±0.05"
+    tightest_tolerance held at extra cost
+    routine_ra         straight off the machine
+    finest_ra          reached at extra cost
+
+Output:
+    limits      [{feature, total_tolerance, grade, ra_limit}], one per size. `grade` is the coarsest grade the
+                tolerance is good for, such as "IT10", or "tighter than IT5". `ra_limit` is one
+                eighth of the total tolerance.
+    findings    in the review's schema: title, severity, rule, where, why, fix, sure, place
+    not_run     [{check, reason}] for everything that couldn't be checked
+    shop        the shop's name, or null for generic limits only
+
+Grades come from the tolerance-unit formula of the ISO system of limits and fits, for sizes up
+to 500 mm, with 5% allowed for the rounding in published tables. The formula, the processes that
+normally reach a grade, and the one-eighth rule were checked against Machinery's Handbook, 29th
+edition, pp. 635-637, 662 and 738-739. The severities are this skill's own.
+
+Input that can't be used prints {"error": reason} and exits 1.
+"""
+
+import json
+import math
+import re
+import sys
+from decimal import Decimal
+
+sys.dont_write_bytecode = True  # leave no __pycache__ in the skill's folder
+
+from common import MOST_FRAMES, NUMBER, InputError, decimal, quote, read_file, run, too_much  # noqa: E402
+
+STEPS = [1, 3, 6, 10, 18, 30, 50, 80, 120, 180, 250, 315, 400, 500]  # mm, ends of the size ranges
+GRADES = {
+    5: 7, 6: 10, 7: 16, 8: 25, 9: 40, 10: 64, 11: 100, 12: 160, 13: 250, 14: 400, 15: 640, 16: 1000, 17: 1600, 18: 2500,
+}  # fmt: skip  # tolerance units in each grade
+MM = {"mm": Decimal(1), "inch": Decimal("25.4")}
+RA = {"mm": ("µm", Decimal(1000)), "inch": ("µin", Decimal(1_000_000))}  # and how many make one mm or inch
+PROCESSES = ("turned", "bored", "reamed", "milled", "drilled", "ground")
+LARGEST = 100_000
+LARGEST_INPUT = 10 * 1024 * 1024  # bytes
+LONGEST_NAME = 100
+
+PLUS_MINUS = re.compile(rf"(?:±|\+/-)\s?({NUMBER})")
+UPPER_LOWER = re.compile(rf"([+-]?)({NUMBER})\s?[/ ]\s?([+-]?)({NUMBER})")
+
+NEEDS_PROCESS = f'it depends on the process: give "made_by" as one of {", ".join(PROCESSES)}'
+OTHER_SHOPS = "Other shops may charge more."
+
+
+# ── Input ──────────────────────────────────────────────────────────────────────
+
+
+def load(path):
+    def refuse(name):
+        raise ValueError(f"{name} is not a number")
+
+    try:
+        text = read_file(path, LARGEST_INPUT).decode("utf-8-sig")
+        found = json.loads(text, parse_float=Decimal, parse_int=Decimal, parse_constant=refuse)
+    except ValueError as error:
+        raise InputError(f"{path} is not valid JSON: {error}") from None
+    if not isinstance(found, dict):
+        raise InputError(f"{path} should hold one JSON object")
+    return found
+
+
+def units_of(data, path):
+    if data.get("units") not in ("mm", "inch"):
+        raise InputError(f'{path} needs "units": "mm" or "inch"')
+    return data["units"]
+
+
+def entries(data, key, path):
+    found = data.get(key) or []
+    if not isinstance(found, list) or not all(isinstance(entry, dict) for entry in found):
+        raise InputError(f'"{key}" in {path} should be a list of objects')
+    if len(found) > MOST_FRAMES:
+        raise too_much(key)
+    return found
+
+
+def positive(value):
+    """A number above zero and of a sensible size, or None."""
+    return value if isinstance(value, Decimal) and Decimal("1e-9") < value < LARGEST else None
+
+
+def name_of(value, otherwise):
+    return str(value or otherwise)[:LONGEST_NAME]
+
+
+def place_of(size):
+    """The place given for a size, when it is one: [x, y, x, y]."""
+    place = size.get("place")
+    is_place = isinstance(place, list) and len(place) == 4 and all(isinstance(number, Decimal) for number in place)
+    return place if is_place else None
+
+
+def total_tolerance(text):
+    """The full width of a tolerance written as on a drawing, or None when it isn't in a form that is certain."""
+    if not isinstance(text, str) or len(text) > 60:
+        return None
+    text = text.strip().replace("−", "-")
+    if match := PLUS_MINUS.fullmatch(text):
+        half = decimal(match[1])
+        return positive(half * 2) if half is not None else None
+    if not (match := UPPER_LOWER.fullmatch(text)):
+        return None
+    limits = []
+    for sign, value in ((match[1], decimal(match[2])), (match[3], decimal(match[4]))):
+        if value is None or (value and not sign):  # "0.02/0.01": which side of the size each is on would be a guess
+            return None
+        limits.append(-value if sign == "-" else value)
+    return positive(abs(limits[0] - limits[1]))
+
+
+class Shop:
+    """The shop's own limits, in mm and µm. A limit the shop didn't give is None."""
+
+    def __init__(self, path=None):
+        data = load(path) if path else {}
+        self.name = None
+        if path:
+            self.name = name_of(data.get("shop"), "the shop")
+        self.tolerance = self._pair(data, path, ("routine_tolerance", "tightest_tolerance"), total_tolerance, MM)
+        in_um = {"mm": Decimal(1), "inch": Decimal("0.0254")}
+        self.ra = self._pair(data, path, ("routine_ra", "finest_ra"), positive, in_um)
+
+    @staticmethod
+    def _pair(data, path, keys, read, factors):
+        found = []
+        for key in keys:
+            value = None
+            if data.get(key) is not None:
+                value = read(data[key])
+                if value is None:
+                    example = '"±0.05"' if read is total_tolerance else "1.6"
+                    raise InputError(f'"{key}" in {path} can\'t be read. Write it like {example}')
+                value *= factors[units_of(data, path)]
+            found.append(value)
+        if None not in found and found[1] > found[0]:
+            raise InputError(f'"{keys[1]}" in {path} is looser than "{keys[0]}"')
+        return found
+
+
+# ── Rules ──────────────────────────────────────────────────────────────────────
+
+
+def show(number):
+    return f"{number.normalize():f}"
+
+
+def grade_of(size, tolerance):
+    """The coarsest grade that `tolerance` is good for at `size`, both in mm. None when it is tighter than IT5."""
+    low, high = next((a, b) for a, b in zip(STEPS, STEPS[1:]) if size <= b)
+    middle = math.sqrt(low * high)
+    tolerance_unit = 0.45 * middle ** (1 / 3) + 0.001 * middle  # µm
+    good_for = [grade for grade, units in GRADES.items() if float(tolerance) * 1000 >= 0.95 * units * tolerance_unit]
+    return max(good_for, default=None)
+
+
+def judge_grade(grade, made_by):
+    """(severity, reason) by generic limits, or None when any cutting process normally reaches the grade."""
+    if grade is None:
+        return "costly", "Few shops can hold it: it normally takes lapping or honing."
+    if grade == 5:
+        return "costly", "It normally takes grinding, broaching, or diamond turning or boring."
+    if grade == 6:
+        return "costly", "It normally takes grinding, or reaming for a hole."
+    if grade <= 9 and made_by == "drilled":
+        return "note", "A drill alone doesn't normally hold it: the hole needs reaming or boring."
+    if grade <= 9 and made_by == "milled":
+        return "note", "Milling doesn't normally hold it without extra care."
+    return None
+
+
+def judge_roughness(ra, made_by):
+    """(severity, reason) by generic limits for a roughness in µm, or None when the process normally reaches it."""
+    if ra < Decimal("0.1"):
+        return "costly", "It normally takes lapping, polishing or superfinishing."
+    if ra < Decimal("0.4"):
+        return "costly", "It normally takes grinding or honing."
+    if ra < Decimal("1.6") and made_by == "drilled":
+        return "note", "Drilling doesn't normally reach it: the hole needs reaming or boring."
+    if ra < Decimal("0.8") and made_by in ("milled", "reamed"):
+        return "note", f"It is less usual for a {made_by} surface."
+    return None
+
+
+def shop_decides(asked, limits):
+    """True when the shop's own limits settle it, so the process that makes the feature doesn't matter."""
+    routine, best = limits
+    return routine is not None or (best is not None and asked < best)
+
+
+def judge_with_shop(asked, limits, shop, generic):
+    """The shop's limits win over the generic judgement."""
+    routine, best = limits
+    if best is not None and asked < best:
+        return "serious", f"It is beyond the best that {shop} can do."
+    if routine is not None and asked < routine:
+        return "costly", f"It is beyond what {shop} does routinely."
+    if routine is not None:
+        return ("note", f"{shop} does this routinely. {OTHER_SHOPS}") if generic else None
+    return generic
+
+
+class Review:
+    def __init__(self, data, path, shop):
+        self.units, self.shop = units_of(data, path), shop
+        self.data, self.path = data, path
+        self.limits, self.findings, self.not_run = [], [], []
+        self.sizes, self.named = entries(data, "dimensions", path), {}
+        for size in self.sizes:
+            self.named.setdefault(name_of(size.get("feature"), ""), []).append(size)
+        self.general = None
+        if data.get("general_tolerance") is not None:
+            self.general = total_tolerance(data["general_tolerance"])
+            if self.general is None:
+                self.skip("general tolerance", f"{quote(str(data['general_tolerance']))} can't be read")
+
+    def skip(self, check, reason):
+        self.not_run.append({"check": check, "reason": reason})
+
+    def find(self, severity, title, rule, where, why, fix, sizes):
+        self.findings.append(
+            {
+                "title": title,
+                "severity": severity,
+                "rule": rule,
+                "where": where,
+                "why": why,
+                "fix": fix,
+                "sure": not any(size.get("unsure") for size in sizes),
+                "place": place_of(sizes[0]),
+            }
+        )
+
+    def tolerance_of(self, size):
+        own = size.get("tolerance")
+        return self.general if own is None else total_tolerance(own)
+
+    def run(self):
+        general = []  # the features that the general roughness is for
+        for number, size in enumerate(self.sizes, 1):
+            name = name_of(size.get("feature"), f"dimension {number}")
+            has_limits = not (size.get("basic") or size.get("reference"))
+            if size.get("ra") is not None:
+                self.check_finish(size["ra"], [(name, size)])
+            elif has_limits:
+                general.append((name, size))
+            if has_limits:
+                self.check_size(size, name)
+        if self.data.get("general_ra") is not None:
+            self.check_finish(self.data["general_ra"], general or [("general finish", {})])
+        for number, chain in enumerate(entries(self.data, "chains", self.path), 1):
+            self.check_chain(chain, name_of(chain.get("name"), f"chain {number}"))
+        return {
+            "limits": self.limits,
+            "findings": self.findings,
+            "not_run": self.not_run,
+            "shop": self.shop.name,
+        }
+
+    def check_finish(self, ra, features):
+        """Is the surface finer than the process normally reaches? Features with the same answer share a finding."""
+        names = ", ".join(name for name, _ in features)
+        asked = positive(ra)
+        if asked is None:
+            return self.skip(f"surface finish of {names}", f"the roughness {quote(str(ra))} isn't a plain number")
+        in_um = asked if self.units == "mm" else asked * Decimal("0.0254")
+        depends = Decimal("0.4") <= in_um < Decimal("1.6") and not shop_decides(in_um, self.shop.ra)
+        answers = {}
+        for name, size in features:
+            made_by = size.get("made_by")
+            if depends and made_by not in PROCESSES:
+                answer = (None, NEEDS_PROCESS)
+            else:
+                answer = judge_with_shop(in_um, self.shop.ra, self.shop.name, judge_roughness(in_um, made_by))
+            answers.setdefault(answer, []).append((name, size))
+        answers.pop(None, None)
+        for (severity, reason), found in answers.items():
+            names, sizes = ", ".join(name for name, _ in found), [size for _, size in found]
+            if severity is None:
+                self.skip(f"surface finish of {names}", reason)
+                continue
+            why = f"Ra {show(asked)} {RA[self.units][0]} is asked for. {reason}"
+            fix = "Ask for a rougher finish, or confirm that this one is intended."
+            self.find(severity, "Very smooth surface", "Machining rule 3", names, why, fix, sizes)
+
+    def check_size(self, size, name):
+        value, tolerance, check = positive(size.get("value")), self.tolerance_of(size), f"tolerance of {name}"
+        if value is None:
+            return self.skip(check, "the size isn't a number above zero")
+        if tolerance is None:
+            own = size.get("tolerance")
+            reason = "it has no tolerance that can be read" if own is None else f"{quote(str(own))} can't be read"
+            return self.skip(check, f'{reason}. Write it like "±0.05" or "0/-0.013"')
+        ra_unit, ra_factor = RA[self.units]
+        ra_limit = tolerance / 8 * ra_factor
+        entry = {"feature": name, "total_tolerance": float(tolerance), "grade": None, "ra_limit": float(ra_limit)}
+        self.limits.append(entry)
+
+        ra = positive(size.get("ra") if size.get("ra") is not None else self.data.get("general_ra"))
+        if ra is not None and ra > ra_limit:
+            why = (
+                f"Ra {show(ra)} {ra_unit} is above {show(ra_limit)} {ra_unit}, which is one eighth of the total "
+                f"tolerance of {show(tolerance)} {self.units}. The roughness alone can use up the tolerance."
+            )
+            fix = f"Ask for Ra {show(ra_limit)} {ra_unit} or smoother here, or widen the tolerance."
+            title = "Surface too rough for its tolerance"
+            self.find("minor", title, "Machining rule 3", name, why, fix, [size])
+
+        size_mm, tolerance_mm = value * MM[self.units], tolerance * MM[self.units]
+        generic, label = None, None
+        if size_mm > STEPS[-1]:
+            self.skip(f"tolerance grade of {name}", f"the formula used here stops at {STEPS[-1]} mm")
+        else:
+            grade = grade_of(size_mm, tolerance_mm)
+            label = entry["grade"] = f"IT{grade}" if grade else "tighter than IT5"
+            depends = grade is not None and 7 <= grade <= 9 and not shop_decides(tolerance_mm, self.shop.tolerance)
+            if depends and size.get("made_by") not in PROCESSES:
+                return self.skip(check, NEEDS_PROCESS)
+            generic = judge_grade(grade, size.get("made_by"))
+        found = judge_with_shop(tolerance_mm, self.shop.tolerance, self.shop.name, generic)
+        if found:
+            severity, reason = found
+            asked = f"A total tolerance of {show(tolerance)} {self.units} on {show(value)} {self.units}"
+            why = f"{asked} is {label}. {reason}" if label else f"{asked} is asked for. {reason}"
+            fix = "Widen the tolerance if the part allows it, or confirm that it is intended."
+            self.find(severity, "Tight tolerance", "Machining rule 1", name, why, fix, [size])
+
+    def check_chain(self, chain, name):
+        """Do the sizes along one line add up, and is one of them left free?"""
+        check, sizes = f"dimension chain {name}", []
+        parts = chain.get("parts")
+        if not isinstance(parts, list) or len(parts) < 2:
+            return self.skip(check, '"parts" should list at least two sizes')
+        for wanted in [*parts, chain.get("overall")]:
+            found = self.named.get(name_of(wanted, ""), []) if wanted else []
+            if len(found) != 1:
+                return self.skip(check, f"{len(found) or 'no'} dimensions are called {quote(str(wanted))}")
+            if positive(found[0].get("value")) is None:
+                return self.skip(check, f"the size of {quote(str(wanted))} isn't a number above zero")
+            sizes += found
+        *links, overall = [size["value"] for size in sizes]
+        added = " + ".join(map(show, links))
+        if sum(links) != overall:
+            why = f"{added} = {show(sum(links))}, but the overall size says {show(overall)}."
+            fix = "Correct the size that is wrong."
+            return self.find("serious", "Sizes don't add up", "Dimension chain", name, why, fix, sizes)
+        if any(size.get("reference") or size.get("basic") for size in sizes):
+            return None
+        if any(self.tolerance_of(size) is None for size in sizes):
+            return self.skip(check, "it adds up, but not every size has a tolerance that can be read")
+        why = f"{added} = {show(overall)}, and all of these sizes have a tolerance, so they can contradict each other."
+        fix = "Mark the least important size as a reference, in brackets."
+        return self.find("minor", "Closed dimension chain", "Dimension chain", name, why, fix, sizes)
+
+
+def check(path, shop_path=None):
+    return Review(load(path), path, Shop(shop_path)).run()
+
+
+if __name__ == "__main__":
+    run(check, "Check sizes against tolerance grades, roughness limits and dimension chains.", ["shop"])

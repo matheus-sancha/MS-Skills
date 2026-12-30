@@ -1,0 +1,122 @@
+{
+  "part": "part-08",
+  "units": "mm",
+  "standard": "ASME Y14.5-2018",
+  "dimensions": [
+    {
+      "feature": "left journal length",
+      "value": 30,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "body length",
+      "value": 50,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "right journal length",
+      "value": 30,
+      "tolerance": "±0.1",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "overall length",
+      "value": 110,
+      "tolerance": "±0.2",
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "left journal",
+      "text": "⌀20 0/-0.013",
+      "value": 20,
+      "tolerance": "0/-0.013"
+    },
+    {
+      "feature": "right journal",
+      "text": "⌀20 0/-0.013",
+      "value": 20,
+      "tolerance": "0/-0.013"
+    },
+    {
+      "feature": "tapped hole",
+      "text": "M8 X 1.25",
+      "thread": "M8x1.25-6H"
+    },
+    {
+      "feature": "end chamfers",
+      "text": "2X 1 X 45° CHAMFER",
+      "size": 1,
+      "angle": 45,
+      "count": 2
+    }
+  ],
+  "frames": [
+    {
+      "feature": "body",
+      "characteristic": "circular runout",
+      "tolerance": 0.02,
+      "diameter_zone": false,
+      "material_condition": null,
+      "datums": [
+        "A-B"
+      ]
+    }
+  ],
+  "datums": [
+    {
+      "letter": "A",
+      "feature": "left journal axis"
+    }
+  ],
+  "notes": [
+    "MATERIAL: AL 6061-T6",
+    "UNLESS OTHERWISE SPECIFIED: ±0.2, ANGLES ±0.5°",
+    "",
+    "DIMS IN MM. ASME Y14.5-2018"
+  ],
+  "faults": [
+    {
+      "kind": "missing size",
+      "where": "body",
+      "why": "No diameter for the 30 mm body (line 2)",
+      "needs_model": false
+    },
+    {
+      "kind": "missing depth",
+      "where": "tapped hole",
+      "why": "Thread depth isn't given (line 5)",
+      "needs_model": false
+    },
+    {
+      "kind": "undefined datum",
+      "where": "runout frame",
+      "why": "Datum B isn't marked (line 9)",
+      "needs_model": false
+    },
+    {
+      "kind": "missing thread class",
+      "where": "tapped hole",
+      "why": "No thread class (line 10)",
+      "needs_model": false
+    },
+    {
+      "kind": "missing finish",
+      "where": "title block",
+      "why": "No surface finish (line 11)",
+      "needs_model": false
+    },
+    {
+      "kind": "over-dimensioned",
+      "where": "lengths",
+      "why": "All three lengths and the overall length are toleranced (opposite check)",
+      "needs_model": false
+    }
+  ],
+  "acceptable_flags": []
+}

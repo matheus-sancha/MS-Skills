@@ -1,3 +1,6 @@
 # Keep LF everywhere so the bash scripts and SKILL.md frontmatter survive a
 # Windows checkout; PowerShell reads LF fine.
 * text=auto eol=lf
+
+# Test drawings: a PDF breaks when its line ends change.
+*.pdf binary
