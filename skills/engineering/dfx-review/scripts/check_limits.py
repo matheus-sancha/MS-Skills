@@ -4,19 +4,20 @@
 
 Input, the review's JSON. Only `units` and `dimensions` are needed:
     units              "mm" or "inch", for every size and tolerance
-    dimensions         [{feature, value, tolerance, basic, reference, angle, unsure, place, ra, made_by}]
+    dimensions         [{feature, value, tolerance, basic, reference, angle, thread, unsure, place, ra, made_by}]
         feature        a name of its own for each size, such as "pocket length" and "pocket depth".
                        The same name twice means that the drawing gives that size twice
         tolerance      as drawn: "±0.05", "0/-0.013" or "+0.021/0", or "19.98 to 20.02" when the
                        drawing gives the two limits. null means the general one
-        angle          true for an angle, whose tolerance has no grade. Other values are lengths
+        angle          true for an angle. Its tolerance has no grade. Other values are lengths
+        thread         true for a thread's diameter and pitch. Their `tolerance` is the class, such as "6H"
         ra             the roughness Ra asked of this feature, in µm, or in µin on an inch drawing
         made_by        turned, bored, reamed, milled, drilled or ground
     general_tolerance  for sizes without their own, such as "±0.2"
-    general_ra         for features without their own, except basic and reference sizes and angles
+    general_ra         for features without their own, except basic and reference sizes, angles and threads
     general_ra_place   where the drawing states it, as a `place`
     chains             [{name, parts, overall}]: `feature` names of sizes along one line that
-                       should add up to the overall size
+                       together, end to end, cover the whole overall size
 
 Shop limits, each optional, and each one wins over the generic limit:
     shop, units        the shop's name, and "mm" or "inch" for its limits
@@ -57,6 +58,10 @@ GRADES = {
     5: 7, 6: 10, 7: 16, 8: 25, 9: 40, 10: 64, 11: 100, 12: 160, 13: 250, 14: 400, 15: 640, 16: 1000, 17: 1600, 18: 2500,
 }  # fmt: skip  # tolerance units in each grade
 MM = {"mm": Decimal(1), "inch": Decimal("25.4")}
+USUAL_RA = {  # the values that drawings normally use, in the unit of each
+    "mm": [Decimal(value) for value in "50 25 12.5 6.3 3.2 1.6 0.8 0.4 0.2 0.1 0.05 0.025".split()],
+    "inch": [Decimal(value) for value in "2000 1000 500 250 125 63 32 16 8 4 2 1".split()],
+}
 RA = {"mm": ("µm", Decimal(1000)), "inch": ("µin", Decimal(1_000_000))}  # and how many make one mm or inch
 PROCESSES = ("turned", "bored", "reamed", "milled", "drilled", "ground")
 LARGEST = 100_000
@@ -278,7 +283,7 @@ class Review:
         general = []  # the features that the general roughness is for
         for number, size in enumerate(self.sizes, 1):
             name = name_of(size.get("feature"), f"dimension {number}")
-            has_limits = not (size.get("basic") or size.get("reference") or size.get("angle"))
+            has_limits = not any(size.get(kind) for kind in ("basic", "reference", "angle", "thread"))
             if size.get("ra") is not None:
                 self.check_finish(size["ra"], [(name, size)])
             elif has_limits:
@@ -347,7 +352,10 @@ class Review:
                 f"Ra {show(ra)} {ra_unit} is above {show(ra_limit)} {ra_unit}, which is one eighth of the total "
                 f"tolerance of {show(tolerance)} {self.units}. The roughness alone can use up the tolerance."
             )
-            fix = f"Ask for Ra {show(ra_limit)} {ra_unit} or smoother here, or widen the tolerance."
+            usual = next((value for value in USUAL_RA[self.units] if value <= ra_limit), None)
+            fix = "Widen the tolerance."
+            if usual:
+                fix = f"Ask for Ra {show(usual)} {ra_unit} or smoother here, or widen the tolerance."
             title = "Surface too rough for its tolerance"
             self.find("minor", title, "Machining rule 3", name, why, fix, [size])
 

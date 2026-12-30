@@ -89,9 +89,10 @@ class Grades(LimitsCase):
                 self.assertEqual((found["findings"], len(found["not_run"])), ([], 1))
                 self.assertIn(reason, found["not_run"][0]["reason"])
 
-    def test_basic_sizes_reference_sizes_and_angles_have_no_grade(self):
+    def test_basic_sizes_reference_sizes_angles_and_threads_have_no_grade(self):
         sizes = [size("a", basic=True), size("b", reference=True), size("c", angle=True, tolerance="±0.5")]
-        found = self.check(*sizes, general_tolerance="±0.001")
+        threads = [size("thread", 8, "6H", thread=True), size("pitch", 1.25, thread=True)]
+        found = self.check(*sizes, *threads, general_tolerance="±0.001")
         self.assertEqual((found["limits"], found["findings"], found["not_run"]), ([], [], []))
 
     def test_the_general_tolerance_fills_in(self):
@@ -113,6 +114,20 @@ class Roughness(LimitsCase):
         self.assertEqual(rough[0]["severity"], "minor")
         self.assertIn("1.625 µm", rough[0]["why"])
         self.assertIn("0.013 mm", rough[0]["why"])
+
+    def test_the_fix_names_a_usual_roughness(self):
+        for units, value, tolerance, ra, usual in (
+            ("mm", 20, "+0.021/0", 3.2, "Ra 1.6 µm"),  # one eighth is 2.625 µm
+            ("mm", 20, "±0.0128", 6.3, "Ra 3.2 µm"),  # exactly 3.2 µm
+            ("inch", 0.8, "±0.0005", 250, "Ra 125 µin"),
+            ("inch", 0.8, "±0.0004", 250, "Ra 63 µin"),
+        ):
+            with self.subTest((units, tolerance)):
+                found = self.check(size(value=value, tolerance=tolerance, ra=ra, made_by="bored"), units=units)
+                fixes = [entry["fix"] for entry in found["findings"] if entry["title"].startswith("Surface too rough")]
+                self.assertEqual(fixes, [f"Ask for {usual} or smoother here, or widen the tolerance."])
+        found = self.check(size(tolerance="±0.00005", ra=0.05))["findings"]
+        self.assertIn("Widen the tolerance.", [entry["fix"] for entry in found])
 
     def test_exactly_one_eighth_is_fine(self):
         self.assertEqual(self.check(size(value=3, tolerance="±0.0064", ra=1.6, made_by="bored"))["findings"], [])

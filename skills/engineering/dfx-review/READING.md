@@ -49,6 +49,7 @@ Mark a value `"unsure": true` when any character of it is covered, overprinted, 
 
 ```json
 {"units": "mm", "general_tolerance": null, "general_ra": null, "general_ra_place": null,
+ "notes": [{"text": "", "unsure": false, "place": [0, 0, 0, 0]}],
  "dimensions": [{"feature": "", "value": 0.0, "tolerance": "as drawn or null", "basic": false, "reference": false, "unsure": false, "place": [0, 0, 0, 0], "ra": null, "made_by": null}],
  "chains": [{"name": "", "parts": ["", ""], "overall": ""}],
  "frames": [{"feature": "", "characteristic": "", "tolerance": 0.0, "diameter_zone": false, "material_condition": "MMC | LMC | null", "datums": ["A"], "unsure": false, "place": [0, 0, 0, 0]}],
@@ -60,8 +61,12 @@ Mark a value `"unsure": true` when any character of it is covered, overprinted, 
 The comment at the top of `check_limits.py` describes the fields it reads, and how to write a tolerance. Beyond that:
 
 - **`dimensions`**: one entry for each number, also for each one in a note: a pocket has a length, a width, a depth and a corner radius. Give each a `feature` name of its own. Write a size that the drawing gives twice as two entries with the same name.
+- **`notes`**: the rest of what the drawing says, as written: material, standard, tolerance on angles, finish, title block.
+- **A thread**: its diameter and its pitch are two entries with `"thread": true`, and the class as `tolerance`. Its depth is an ordinary size.
+- **A common datum** is one entry in `datums`: `["A-B"]`.
+- **A number with a character missing** is `null` and unsure. Put the callout in `notes` as far as it reads, with `?` for what is missing.
 - **`units`**: when the drawing states none, use the likelier one here, and give what depends on it `"sure": false`.
-- **`made_by`**: the usual process, unless the drawing names one. Diameters and lengths of a turned part: `turned`. Faces, pockets, slots and outlines of other parts: `milled`. Holes: `drilled`, or `bored` or `reamed` when the drawing calls them that.
-- **`chains`**: each row of sizes along one line that has an overall size too.
-- **`place`**: the box around the callout, as left, top, right and bottom. In a PDF these are fractions of the sheet from 0 to 1, from its top left corner. In a DXF they are the drawing's own coordinates. `null` when it has no place, as for something missing.
+- **`made_by`**: the usual process, unless the drawing names one. Diameters and lengths of a turned part: `turned`. Faces, pockets, slots and outlines of other parts: `milled`. Holes: `bored` or `reamed` when any note on the drawing calls them that, otherwise `drilled`.
+- **`chains`**: each row of sizes along one line whose parts together, end to end, cover the whole overall size. A row that stops short of an edge isn't one.
+- **`place`**: the box around the callout, as left, top, right and bottom. In a PDF these are fractions of the sheet from 0 to 1, from its top left corner. In a DXF they are the drawing's own coordinates, and the script's point given twice will do: `[x, y, x, y]`. `null` when it has no place, as for something missing.
 - On a drawing with several sheets, start `where` with the sheet.

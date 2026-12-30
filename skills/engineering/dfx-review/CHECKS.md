@@ -29,10 +29,11 @@ In `rule`, name the line, rule or clause, and its source where the table gives o
 - Go feature by feature through the views for lines 2, 3 and 5. For each one, name the size, the position along each axis, and the depth. A missing one shows only when you look for it.
 - Put gaps on lines 12, 16 and 17 in **one** minor finding.
 - One gap is one finding, also when many sizes share it, such as a missing general tolerance.
+- When a fit has no finish of its own and the general one is too rough for it, line 11 and rule 3 are one finding that names both.
 
 These two are minor, whatever lines 3 and 4 say:
 
-- A feature "centered on" another, with no tolerance for how far off centre it may be.
+- A feature centered on another, in words or only drawn on its axis, with no tolerance for how far off centre it may be.
 - Two or more journals on one shaft, with no tolerance that aligns them with each other.
 
 ## Sizes that repeat or contradict
@@ -68,7 +69,7 @@ These are generic limits, from shop and tool-maker guides unless a source is giv
 | 11 | Thread deeper than 3 times its diameter (same book, p. 2021) | Costly |
 | 12 | Room between the end of a blind thread and the bottom of its hole under 5 times the pitch (same book, p. 2015, gives the length of a tap's tip; the limits are this skill's own) | Minor. Serious under 1.5 times the pitch |
 | 13 | Thread under M6 or 1/4 inch, or a size that isn't standard | Note |
-| 16 | Turned length over 3 times the diameter, unsupported | Note: needs a tailstock. Over 10 times, costly: needs a steady rest |
+| 16 | Turned part longer than 3 times its diameter. On a stepped shaft, take the whole length and the diameter of the longest section | Note: needs a tailstock. Over 10 times, costly: needs a steady rest |
 | 17 | Bored hole deeper than 3 times its diameter | Note |
 | 18 | Turned wall under 0.5 mm, or outside groove under 1.2 mm wide or over 24 mm deep | Costly. An inside groove: note |
 | – | Thread cut up to a shoulder without a relief groove (same book, p. 1174) | Minor |
