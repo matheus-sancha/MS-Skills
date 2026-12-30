@@ -1,6 +1,6 @@
 """Reads a STEP file (ISO 10303-21) and prints what it holds as JSON.
 
-    python3 parse_step.py <file.stp>
+    python3 parse_step.py '<file.stp>'
 
 Output:
     header    file_name, originating_system, schema ("AP203", "AP214", "AP242" or
