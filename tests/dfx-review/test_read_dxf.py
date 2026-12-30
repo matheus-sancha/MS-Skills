@@ -1,7 +1,10 @@
 import json
 import math
+import subprocess
+import sys
+import unittest
 
-from support import PARTS, SUITE, ScriptCase, key
+from support import PARTS, SCRIPTS, SECONDS, SUITE, ScriptCase, key
 
 FIELDS = ("characteristic", "tolerance", "diameter_zone", "material_condition", "datums")
 
@@ -190,20 +193,20 @@ class Structure(DxfCase):
             record("MTEXT", (3, "x" * 250), (1, gdt("c"))),
             record("TEXT", (1, "\\U+23E5")),
             record("TEXT", (1, "{\\Fswgdt;q}")),
-            record("MULTILEADER", (304, "⏥")),
+            multileader("⏥"),
             record("MTEXT", (1, "x" * 2000 + "⏥")),
         ):
             with self.subTest(entity):
                 found = self.read_text(dxf([entity], styles=style))
                 self.assertEqual((found["frames"], len(found["warnings"])), ([], 1))
-                self.assertIn("from the picture", found["warnings"][0])
+                self.assertIn("loose texts", found["warnings"][0])
 
     def test_a_symbol_font_by_any_of_its_names(self):
         for name in ((4, "gdt.shx"), (1000, "AIGDT")):
             with self.subTest(name):
                 style = record("STYLE", (2, "Symbols"), (3, "txt"), name)
                 found = self.read_text(dxf([record("TEXT", (1, "j"), (7, "Symbols"))], styles=[style]))
-                self.assertIn("from the picture", found["warnings"][0])
+                self.assertIn("loose texts", found["warnings"][0])
 
     def test_loose_symbols_in_a_block_that_is_not_shown(self):
         block = [record("BLOCK", (2, "SPARE")), record("TEXT", (1, "⏥")), record("ENDBLK")]
@@ -236,6 +239,19 @@ class Structure(DxfCase):
     def test_a_position_that_is_not_a_number(self):
         found = self.read_text(dxf([frame(FLATNESS, x="nan"), frame(FLATNESS, y="?")]))["frames"]
         self.assertEqual([row["at"] for row in found], [None, None])
+
+
+def multileader(text, lines=2):
+    """The codes of a note with leader lines, in the order that CAD programs write them."""
+    leader = [(304, "LEADER_LINE{"), (10, "125.0"), (20, "160.0"), (91, 0), (305, "}")]
+    return record(
+        "MULTILEADER",
+        *[(100, "AcDbMLeader"), (270, 2), (300, "CONTEXT_DATA{"), (40, "1.0"), (10, "250.0"), (20, "90.0")],
+        *[(41, "3.5"), (290, 1), (304, text), (11, "0.0"), (21, "0.0"), (12, "252.0"), (22, "91.5"), (13, "1.0")],
+        *[(23, "0.0"), (301, "}"), (302, "LEADER{"), (290, 1), (10, "250.0"), (20, "90.0")],
+        *leader * lines,
+        *[(303, "}"), (170, 1)],
+    )
 
 
 def block(name, *entities):
@@ -308,6 +324,42 @@ class Sizes(DxfCase):
             [found[0][field] for field in ("kind", "from", "to", "at")], ["linear", [0, 0], [10, 0], [5, 6]]
         )
         self.assertEqual([found[1][field] for field in ("kind", "from", "to", "at")], ["diameter", None, None, None])
+
+
+class Notes(DxfCase):
+    def test_a_note_with_leader_lines(self):
+        for lines in (0, 1, 2):
+            with self.subTest(lines):
+                found = self.read_text(dxf([multileader("4X %%c6.6 THRU", lines)]))["texts"]
+                self.assertEqual(found, [{"text": "4X ⌀6.6 THRU", "at": [252, 91.5], "in": "model"}])
+        self.assertEqual(self.read_text(dxf([multileader("")]))["texts"], [])
+
+    def test_what_is_invisible_is_left_out(self):
+        entities = [
+            record("TEXT", (60, 1), (1, "a")),
+            record("ATTRIB", (1, "b"), (70, 1)),
+            record("ATTRIB", (1, "c"), (70, 8)),
+            record("LINE", (60, 1), (10, 0), (20, 0), (11, 5), (21, 1)),
+            record("TOLERANCE", (60, 1), (1, FLATNESS)),
+        ]
+        found = self.read_text(dxf(entities))
+        self.assertEqual(([text["text"] for text in found["texts"]], found["shapes"]), (["c"], []))
+        self.assertIn("invisible", found["frames"][0]["why"][0])
+
+    def test_the_texts_of_a_table(self):
+        table = record("ACAD_TABLE", (2, "*T1"), (10, 5), (20, 6), (11, 0), (21, 1), (41, "0.06"), (70, 3))
+        found = self.read_text(dxf([table], blocks=block("*T1", record("MTEXT", (1, "REV A")))))
+        self.assertEqual([(text["text"], text["in"]) for text in found["texts"]], [("REV A", "*T1")])
+        self.assertEqual(
+            found["blocks"], [{"name": "*T1", "in": "model", "at": [5, 6], "scale": [1, 1], "rotation": 90}]
+        )
+        self.assertIn("1 ACAD_TABLE", self.read_text(dxf([table]))["warnings"][-1])
+
+    def test_a_text_too_long_to_list_whole_is_said(self):
+        for text in ("a" * 5000, "a" * 200_000):
+            found = self.read_text(dxf([record("MTEXT", (1, text)), frame(FLATNESS)]))
+            self.assertLess(len(found["texts"][0]["text"]), 4100)
+            self.assertIn("1 texts are too long", found["warnings"][0])
 
 
 class Outline(DxfCase):
@@ -384,13 +436,28 @@ class Outline(DxfCase):
         )
         self.assertIn("not listed here: 1 SPLINE.", found["warnings"][-1])
 
+    def test_a_grid_of_inserts_gives_each_place(self):
+        hole = block("HOLE", record("CIRCLE", (10, 0), (20, 0), (40, 3)))
+        grid = [(10, 100), (20, 50), (70, 2), (71, 2), (44, 40), (45, 20)]
+        for rotation, places in (
+            (0, [[100, 50], [140, 50], [100, 70], [140, 70]]),
+            (90, [[100, 50], [100, 90], [80, 50], [80, 90]]),
+        ):
+            with self.subTest(rotation):
+                found = self.read_text(dxf([record("INSERT", (2, "HOLE"), *grid, (50, rotation))], blocks=hole))
+                self.assertEqual([place["at"] for place in found["blocks"]], places)
+        endless = record("INSERT", (2, "HOLE"), (10, 0), (20, 0), (70, 32767), (71, 32767))
+        found = self.read_text(dxf([endless], blocks=hole))
+        self.assertEqual(len(found["blocks"]), 5000)
+        self.assertIn("more places of blocks", found["warnings"][0])
+
     def test_a_shape_that_cannot_be_read_for_certain_is_counted_not_listed(self):
         for shape in (
             record("CIRCLE", (10, 1), (20, 2)),
             record("CIRCLE", (10, 1), (20, 2), (40, "nan")),
             record("CIRCLE", (10, 1), (20, 2), (40, 3), (230, "-1.0")),
             record("LWPOLYLINE", (10, 1), (20, 2), (10, 3)),
-            record("LWPOLYLINE", *[(10, 1), (20, 2)] * 501),
+            record("LWPOLYLINE", *[(10, 1), (20, 2)] * 201),
         ):
             with self.subTest(shape[:4]):
                 found = self.read_text(dxf([shape]))
@@ -423,6 +490,7 @@ class BadFiles(DxfCase):
             " more tolerance frames": dxf([frame("-A-")] * 10_001),
             "more tolerance frames ": dxf([frame("⏥%%v1^J" * 100)] * 101),
             "more texts": dxf([record("TEXT", *[(1, "a")] * 1_000_001)]),
+            "texts and blocks": dxf([record("TEXT")] * 1_000_001),
             "more text than": dxf([record("MTEXT", (1, "{}" * 500))] * 5_001),
         }
         for reason, content in cases.items():
@@ -442,6 +510,26 @@ class BadFiles(DxfCase):
             with self.subTest(text[:12]):
                 found = self.read_text(dxf([frame(text), record("MTEXT", (1, text))]))
                 self.assertTrue(all(row["unsure"] for row in found["frames"]))
+
+    @unittest.skipIf(sys.platform == "win32", "Windows can't limit the memory of a process this way")
+    def test_a_small_file_does_not_take_much_memory(self):
+        """Each of these once asked for gigabytes. The limit is on what Python itself takes, starting included."""
+        long_font = [record("STYLE", (2, "S"), (3, "gdt" * 30_000))]
+        texts = [record("MTEXT", (1, "a" * 4000))] * 500
+        cases = {
+            "one block for many dimensions": dxf([dimension((2, "*D1"))] * 5000, blocks=block("*D1", *texts)),
+            "a long font name": dxf([record("TEXT", (1, "a" * 200_000), (7, "S"))], styles=long_font),
+            "a long text of a dimension": dxf([dimension((1, "\\Fgdt" + "x" * 190 + ";" + "a" * 5_000_000))]),
+        }
+        limited = (
+            "import resource, runpy, sys; resource.setrlimit(resource.RLIMIT_AS, (700 * 2**20,) * 2); "
+            "sys.path.insert(0, sys.argv[1]); sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+        )
+        for name, content in cases.items():
+            with self.subTest(name):
+                command = [sys.executable, "-c", limited, SCRIPTS, SCRIPTS / self.script, self.write(content)]
+                result = subprocess.run([*map(str, command)], capture_output=True, text=True, timeout=SECONDS)
+                self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout[:500])
 
     def test_only_one_height_of_a_projected_zone_is_believed(self):
         self.assertEqual(self.one("⌖%%v0.1Ⓟ%%vA^J1Ⓟ^J2Ⓟ^J3Ⓟ")["modifiers"], ["projected"])

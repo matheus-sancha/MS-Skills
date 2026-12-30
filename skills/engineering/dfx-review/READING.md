@@ -7,16 +7,20 @@ Write down what the drawing says, not what it should say. Read every sheet as on
 The picture decides, and the file's own text only helps. Use the PDF tools that the app already has. In a shell that has them, these work:
 
 ```sh
-pdftoppm -r 150 -png '<drawing.pdf>' '<temporary folder>/sheet'
-pdftoppm -r 400 -x 0 -y 0 -W 1600 -H 1200 -png '<drawing.pdf>' '<temporary folder>/zoom'
-pdftotext -layout '<drawing.pdf>' '<temporary folder>/text.txt'
+pdfinfo '<drawing.pdf>'
+pdfimages -list -l 10 '<drawing.pdf>'
+pdftoppm -l 10 -scale-to 2400 -png '<drawing.pdf>' '<temporary folder>/sheet'
+pdftoppm -f 1 -l 1 -r 400 -x 0 -y 0 -W 1600 -H 1200 -png '<drawing.pdf>' '<temporary folder>/zoom'
+pdftotext -layout -l 10 '<drawing.pdf>' '<temporary folder>/text.txt'
 ```
+
+With more than 10 pages, ask which ones show the part.
 
 1. Look at each whole sheet, turned so that the title block reads normally.
 2. Zoom in on every callout, until each character is clear. When this session can't zoom, say so, and mark what is too small to be certain.
 3. Compare the picture with the text. Text that the picture doesn't show isn't on the drawing.
 
-**A scan** is a sheet made of one picture: no text, and lines that turn into blocks when you zoom. Some CAD exports have no text either, because letters were turned into lines. Their lines stay sharp: read them from the picture alone.
+**A scan** is a sheet made of one picture, with or without recognised text behind it: `pdfimages -list` shows a single picture that fills the page, and lines turn into blocks when you zoom. A CAD export without text has its letters turned into lines, which stay sharp: read it from the picture alone.
 
 ## A DXF
 
@@ -28,8 +32,8 @@ The comment at the top of the script describes the JSON. Go through all of it:
 
 - **`frames`**: copy them as they are, and find what each one points to. A frame belongs to the note or size beside or above it, or to the feature at the end of its leader.
 - **`dimensions` and `texts`**: every size, note and title block line. `from` and `to` say what a size measures. What has `layer_off` isn't on the drawing.
-- **`shapes`**: the views. Group them by place into views, then name each feature: a circle in one view and dashed lines in another are one hole. A leader is often a plain line that starts at a note. This is how you see a feature that has no size or position.
-- **`warnings`**: act on each one. For GD&T that isn't in frame objects, ask for a PDF of the same drawing and read it there. Without one, read it from `texts`. Mark it unsure either way.
+- **`shapes`**: the views. Group them by place into views, then name each feature: a circle in one view and dashed lines in another are one hole. A leader is often a plain line that starts at a note. This is how you see that a feature has no size or position. Never work out a missing size from `shapes`, or from the picture of a PDF: it stays missing.
+- **`warnings`**: act on each one. For GD&T that isn't in frame objects, ask for a PDF of the same drawing. Without one, read it from `texts`. Mark it unsure either way.
 
 A program that turns the DXF into a picture can drop or move texts, so where they differ, the JSON is right.
 
@@ -66,7 +70,7 @@ The comment at the top of `check_limits.py` describes the fields it reads, and h
 - **A common datum** is one entry in `datums`: `["A-B"]`.
 - **A number with a character missing** is `null` and unsure. Put the callout in `notes` as far as it reads, with `?` for what is missing.
 - **`units`**: when the drawing states none, use the likelier one here, and give what depends on it `"sure": false`.
-- **`made_by`**: the usual process, unless the drawing names one. Diameters and lengths of a turned part: `turned`. Faces, pockets, slots and outlines of other parts: `milled`. Holes: `bored` or `reamed` when any note on the drawing calls them that, otherwise `drilled`.
+- **`made_by`**: the usual process, unless the drawing names one. Diameters and lengths of a turned part: `turned`. Faces, pockets, slots and outlines of other parts: `milled`. Holes: `bored` or `reamed` when any note on the drawing calls them that, otherwise `drilled`. A part that isn't machined, and the depth of a thread: `null`, and leave out what the script then asks for.
 - **`chains`**: each row of sizes along one line whose parts together, end to end, cover the whole overall size. A row that stops short of an edge isn't one.
 - **`place`**: the box around the callout, as left, top, right and bottom. In a PDF these are fractions of the sheet from 0 to 1, from its top left corner. In a DXF they are the drawing's own coordinates, and the script's point given twice will do: `[x, y, x, y]`. `null` when it has no place, as for something missing.
 - On a drawing with several sheets, start `where` with the sheet.

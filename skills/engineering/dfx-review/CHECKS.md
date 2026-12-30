@@ -20,9 +20,9 @@ In `rule`, name the line, rule or clause, and its source where the table gives o
 | 10 | Thread standard, pitch and class | Minor |
 | 11 | Surface finish: a general one, and one of its own on fits and seals | Minor |
 | 12 | Edge condition: break or deburr, with a limit | Minor |
-| 13 | Inside corner radii | Minor. Serious in a deep pocket |
+| 13 | Inside corner radii, also at the shoulders of a shaft | Minor. Serious in a deep pocket |
 | 14 | Whether sizes apply before or after a heat treatment or coating. Only when the drawing calls for one | Minor. Serious when a fit depends on it |
-| 15 | The drawing standard, with its year. Tornincasa, *Technical Drawing for Product Design* (Springer, 2021), section 4.6 | Minor. Serious when the drawing has tolerance frames |
+| 15 | The drawing standard, with its year. Tornincasa, *Technical Drawing for Product Design* (Springer, 2021), section 4.6 | Minor. Serious when the drawing has tolerance frames and names no standard: a missing year alone is minor |
 | 16 | First- or third-angle symbol | Minor |
 | 17 | Part number, revision and scale | Minor |
 
@@ -38,11 +38,13 @@ These two are minor, whatever lines 3 and 4 say:
 
 ## Sizes that repeat or contradict
 
-`check_limits.py` finds sizes that don't add up (serious), a chain in which every size has a tolerance (minor), and a size given twice (minor). Machinery's Handbook, 29th edition, pp. 626-629. When the drawing gives one size two different values, add a serious finding.
+`check_limits.py` finds sizes that don't add up (serious), a chain in which every size has a tolerance (minor), a size given twice (minor), and one given with two tolerances (serious). Machinery's Handbook, 29th edition, pp. 626-629.
+
+These are clear faults, and serious: one size with two different values, a callout that contradicts a view, and a title or material that doesn't fit the part in the views. When the views show a machined part all the same, run the machining rules and say so.
 
 ## GD&T: ASME Y14.5-2018
 
-Skip these on an ISO drawing, and list them in `not_run`. When no standard is named, check them and say that you assumed ASME. The first four hold in the 2009 edition too, under other clause numbers.
+Skip these on an ISO drawing, and list them in `not_run`; line 9 still applies. When no standard is named, check them and say that you assumed ASME. The first four hold in the 2009 edition too, under other clause numbers.
 
 | Check | When it fails | Clause |
 |---|---|---|
@@ -65,7 +67,7 @@ These are generic limits, from shop and tool-maker guides unless a source is giv
 | 6 | Inside corner radius under 1/3 of the pocket's depth | Costly. Serious when sharp, or under 1/10 of the depth: the cutter that fits then reaches over 5 times its own diameter |
 | 7 | Drilled hole deeper than 6 times its diameter | Costly |
 | 8 | Hole under 2.5 mm, or a size no standard drill has | Note |
-| 9 | Flat bottom asked of a drilled hole (Machinery's Handbook, 29th edition, p. 867) | Costly. Serious when the drill's cone has no room before the next face |
+| 9 | Flat bottom asked of a drilled hole in a note or a size. One that is only drawn flat doesn't count (Machinery's Handbook, 29th edition, p. 867) | Costly. Serious when the drill's cone has no room before the next face |
 | 11 | Thread deeper than 3 times its diameter (same book, p. 2021) | Costly |
 | 12 | Room between the end of a blind thread and the bottom of its hole under 5 times the pitch (same book, p. 2015, gives the length of a tap's tip; the limits are this skill's own) | Minor. Serious under 1.5 times the pitch |
 | 13 | Thread under M6 or 1/4 inch, or a size that isn't standard | Note |

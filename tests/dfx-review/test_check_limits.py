@@ -89,6 +89,20 @@ class Grades(LimitsCase):
                 self.assertEqual((found["findings"], len(found["not_run"])), ([], 1))
                 self.assertIn(reason, found["not_run"][0]["reason"])
 
+    def test_codes_stay_unchecked_and_nobody_is_asked_to_write_them_out(self):
+        found = self.check(size("bore", tolerance="H7"), size("a"), size("b"), general_tolerance="ISO 2768-m")
+        self.assertEqual((found["limits"], found["findings"]), ([], []))
+        self.assertEqual([entry["check"] for entry in found["not_run"]], ["tolerance of bore", "general tolerance"])
+        for entry in found["not_run"]:
+            self.assertIn("is a code", entry["reason"])
+            self.assertNotIn("Write it like", entry["reason"])
+        self.assertIn("a, b", found["not_run"][1]["reason"])
+
+    def test_sizes_without_any_tolerance_share_one_entry(self):
+        self.assertEqual(
+            [entry["check"] for entry in self.check(size("a"), size("b"))["not_run"]], ["tolerance of a, b"]
+        )
+
     def test_basic_sizes_reference_sizes_angles_and_threads_have_no_grade(self):
         sizes = [size("a", basic=True), size("b", reference=True), size("c", angle=True, tolerance="±0.5")]
         threads = [size("thread", 8, "6H", thread=True), size("pitch", 1.25, thread=True)]
@@ -234,7 +248,7 @@ class Chains(LimitsCase):
 
 class GivenTwice(LimitsCase):
     def test_the_same_size_twice(self):
-        first, second = size("width", 60, "±0.2", place=[1, 2, 3, 4]), size("width", 60, "±0.1", unsure=True)
+        first, second = size("width", 60, "±0.2", place=[1, 2, 3, 4]), size("width", 60, "±0.2", unsure=True)
         found = self.finding(first, second)
         self.assertEqual((found["severity"], found["title"], found["where"]), ("minor", "Size given twice", "width"))
         self.assertEqual((found["sure"], found["place"]), (False, [1, 2, 3, 4]))
@@ -252,6 +266,16 @@ class GivenTwice(LimitsCase):
         self.assertEqual(found["findings"], [])
         self.assertEqual([entry["check"] for entry in found["not_run"]], ["size given twice: width"])
         self.assertIn("58 and 60", found["not_run"][0]["reason"])
+
+    def test_two_tolerances_for_one_size_contradict(self):
+        for first, second in (("±0.2", "±0.05"), ("+0.1/0", "0/-0.1"), ("H7", "H8"), ("±0.1", "59.8 to 60.2")):
+            with self.subTest((first, second)):
+                found = self.check(size("width", 60, first), size("width", 60, second), size("width", 60))["findings"]
+                self.assertEqual([entry["severity"] for entry in found], ["serious"])
+                self.assertIn(f"{first!r}, {second!r}", found[0]["why"])
+        for first, second in (("±0.2", "+/-0.20"), ("±0.2", "59.8 to 60.2"), ("±0.2", None), ("H7", "H7 ")):
+            with self.subTest((first, second)):
+                self.assertEqual(self.finding(size("width", 60, first), size("width", 60, second))["severity"], "minor")
 
     def test_a_chain_still_adds_up_with_a_size_given_twice(self):
         sizes, line = self.lengths(30, 52, overall=80, tolerances=["±0.1"] * 3)

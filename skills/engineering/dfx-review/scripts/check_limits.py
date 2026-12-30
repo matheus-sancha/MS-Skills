@@ -8,7 +8,8 @@ Input, the review's JSON. Only `units` and `dimensions` are needed:
         feature        a name of its own for each size, such as "pocket length" and "pocket depth".
                        The same name twice means that the drawing gives that size twice
         tolerance      as drawn: "±0.05", "0/-0.013" or "+0.021/0", or "19.98 to 20.02" when the
-                       drawing gives the two limits. null means the general one
+                       drawing gives the two limits. null means the general one. A code such as
+                       "H7" or "ISO 2768-m" can't be checked: its limits aren't on the drawing
         angle          true for an angle. Its tolerance has no grade. Other values are lengths
         thread         true for a thread's diameter and pitch. Their `tolerance` is the class, such as "6H"
         ra             the roughness Ra asked of this feature, in µm, or in µin on an inch drawing
@@ -72,6 +73,8 @@ PLUS_MINUS = re.compile(rf"(?:±|\+/-)\s?({NUMBER})")
 TWO_LIMITS = re.compile(rf"({NUMBER}) to ({NUMBER})")
 UPPER_LOWER = re.compile(rf"([+-]?)({NUMBER})\s?[/ ]\s?([+-]?)({NUMBER})")
 
+CODE = re.compile(r"[A-Za-z]{1,2} ?[0-9]{1,2}|ISO.*", re.IGNORECASE)  # of a fit, or a table of general tolerances
+
 NEEDS_PROCESS = f'it depends on the process: give "made_by" as one of {", ".join(PROCESSES)}'
 OTHER_SHOPS = "Other shops may charge more."
 
@@ -132,17 +135,20 @@ def place_of(place):
     return place if isinstance(place, list) and len(place) == 4 and all(map(is_coordinate, place)) else None
 
 
-def total_tolerance(text):
-    """The full width of a tolerance written as on a drawing, or None when it isn't in a form that is certain."""
+def limits_of(text, value=0):
+    """How far a size may be under and over `value`, from a tolerance written as on a drawing: [low, high].
+
+    None when it isn't in a form that is certain.
+    """
     if not isinstance(text, str) or len(text) > 60:
         return None
     text = text.strip().replace("−", "-")
     if match := PLUS_MINUS.fullmatch(text):
         half = decimal(match[1])
-        return positive(half * 2) if half is not None else None
+        return None if half is None else [-half, half]
     if match := TWO_LIMITS.fullmatch(text):
         limits = [decimal(match[1]), decimal(match[2])]
-        return None if None in limits else positive(abs(limits[0] - limits[1]))
+        return None if None in limits else sorted(limit - value for limit in limits)
     if not (match := UPPER_LOWER.fullmatch(text)):
         return None
     limits = []
@@ -150,7 +156,20 @@ def total_tolerance(text):
         if value is None or (value and not sign):  # "0.02/0.01": which side of the size each is on would be a guess
             return None
         limits.append(-value if sign == "-" else value)
-    return positive(abs(limits[0] - limits[1]))
+    return sorted(limits)
+
+
+def total_tolerance(text):
+    """The full width of a tolerance, or None when it can't be read for certain."""
+    limits = limits_of(text)
+    return positive(limits[1] - limits[0]) if limits else None
+
+
+def unread(tolerance):
+    """Why a tolerance can't be checked."""
+    if isinstance(tolerance, str) and CODE.fullmatch(tolerance.strip()):
+        return f"{quote(tolerance)} is a code, and its limits aren't on the drawing"
+    return f'{quote(str(tolerance))} can\'t be read. Write it like "±0.05" or "0/-0.013"'
 
 
 class Shop:
@@ -252,11 +271,7 @@ class Review:
         self.sizes, self.named = entries(data, "dimensions", path), {}
         for size in self.sizes:
             self.named.setdefault(name_of(size.get("feature"), ""), []).append(size)
-        self.general = None
-        if data.get("general_tolerance") is not None:
-            self.general = total_tolerance(data["general_tolerance"])
-            if self.general is None:
-                self.skip("general tolerance", f"{quote(str(data['general_tolerance']))} can't be read")
+        self.general, self.without = total_tolerance(data.get("general_tolerance")), []
 
     def skip(self, check, reason):
         self.not_run.append({"check": check, "reason": reason})
@@ -290,6 +305,12 @@ class Review:
                 general.append((name, size))
             if has_limits:
                 self.check_size(size, name)
+        general_tolerance, names = self.data.get("general_tolerance"), ", ".join(self.without)
+        if general_tolerance is not None and self.general is None:
+            left = f". Not checked, because they have no other tolerance: {names}" if names else ""
+            self.skip("general tolerance", unread(general_tolerance) + left)
+        elif names:
+            self.skip(f"tolerance of {names}", "it has no tolerance, and the drawing gives no general one")
         if self.data.get("general_ra") is not None:
             place = self.data.get("general_ra_place")
             self.check_finish(self.data["general_ra"], general or [("general finish", {})], place)
@@ -338,9 +359,9 @@ class Review:
         if value is None:
             return self.skip(check, "the size isn't a number above zero")
         if tolerance is None:
-            own = size.get("tolerance")
-            reason = "it has no tolerance that can be read" if own is None else f"{quote(str(own))} can't be read"
-            return self.skip(check, f'{reason}. Write it like "±0.05" or "0/-0.013"')
+            if size.get("tolerance") is None:
+                return self.without.append(name)
+            return self.skip(check, unread(size["tolerance"]))
         ra_unit, ra_factor = RA[self.units]
         ra_limit = tolerance / 8 * ra_factor
         entry = {"feature": name, "total_tolerance": float(tolerance), "grade": None, "ra_limit": float(ra_limit)}
@@ -393,7 +414,15 @@ class Review:
         sizes = [size for size in sizes if not size.get("reference")]
         if len(sizes) < 2:
             return None
-        why = f"{show(sizes[0]['value'])} is given {len(sizes)} times. A later change can miss one of them."
+        value, given = (
+            sizes[0]["value"],
+            [str(size["tolerance"]) for size in sizes if size.get("tolerance") is not None],
+        )
+        if len({tuple(limits_of(text, value) or [text.strip()]) for text in given}) > 1:
+            why = f"{show(value)} is given with different tolerances: {', '.join(quote(text) for text in given[:5])}."
+            fix = "Keep the right one, and remove the others."
+            return self.find("serious", "Contradicting tolerances", "Dimension chain", name, why, fix, sizes)
+        why = f"{show(value)} is given {len(sizes)} times. A later change can miss one of them."
         fix = "Keep one, and remove the others or mark them as reference, in brackets."
         return self.find("minor", "Size given twice", "Dimension chain", name, why, fix, sizes)
 

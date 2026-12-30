@@ -33,14 +33,15 @@ Output:
         {"arc": [x, y, radius, start angle, end angle]}
         {"path": [[x, y], ...], "closed": bool, "curved": bool}      {"leader": [[x, y], ...]}
         with "linetype" when it isn't a full line: hidden edges are usually dashed
-    blocks    [{name, in, at, scale, rotation}] where each block that holds texts or shapes is placed
+    blocks    [{name, in, at, scale, rotation}] for each place of a block that holds texts or shapes
     warnings  sentences about what the lists above can't show
 
 Dimensions, texts and shapes say where they are with "in": "model", "paper", or the name of a block,
 whose places count from the block's own origin. "layer_off" marks what a viewer doesn't show.
 Lengths and angles are in the drawing's own unit and in degrees.
 
-Symbols are looked up, never guessed. Frames on hidden layers are read too.
+Symbols are looked up, never guessed. Frames on hidden layers are read too. What the file marks as
+invisible is left out, and an invisible frame is unsure.
 A file that can't be read prints {"error": reason} and exits 1.
 """
 
@@ -107,16 +108,18 @@ LONGEST_FRAME = 1000  # characters, formatting included
 MOST_TEXT = 5_000_000  # characters in the texts of one file
 MOST_LISTED = 5_000  # dimensions, texts and shapes, each
 MOST_PRINTED = 300_000  # characters printed of each of those lists
-MOST_POINTS = 500  # in one shape
+MOST_POINTS = 200  # in one shape
 LONGEST_TEXT = 4_000  # characters printed of one text
+LONGEST_DECODED = 100_000  # characters of one text, formatting included
+LONGEST_FONT = 40  # characters of a font's name: every letter in an unknown one repeats it
 
 TEXTS = {"TEXT", "MTEXT", "ATTRIB", "MULTILEADER"}
 SHAPES = {"LINE", "CIRCLE", "ARC", "LWPOLYLINE", "LEADER"}
 NOT_LISTED = {"ELLIPSE", "SPLINE", "POLYLINE", "HATCH", "SOLID", "REGION", "3DSOLID", "IMAGE", "OLE2FRAME", "VIEWPORT"}
 KINDS = ("linear", "linear", "angular", "diameter", "radius", "angular", "ordinate")
 CODES_READ = {
-    1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 40, 41, 42, 50, 51, 62, 67, 70, 147, 230,
-    304, 1000, 1040, 1070,
+    1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 40, 41, 42, 44, 45, 50, 51, 60, 62, 67, 70, 71, 147,
+    230, 304, 1000, 1040, 1070,
 }  # fmt: skip
 
 
@@ -168,8 +171,8 @@ def records(data):
         if code != 0:
             if code in CODES_READ and (name in needed or name in ("SECTION", "BLOCK")):
                 found = values.setdefault(code, [])
-                if name in SHAPES:  # not kept for long, so only each one's own length counts
-                    if len(found) <= MOST_POINTS:
+                if name in SHAPES:  # only a few are kept, so only each one's own length counts
+                    if len(found) <= (MOST_POINTS if code in (10, 20, 42) else 0):
                         found.append(value)
                     continue
                 found.append(value)
@@ -186,6 +189,10 @@ def records(data):
         elif name in needed or name in NOT_LISTED:
             yield section, block, name, values
         name, values = value.strip(), {}
+        if name in needed and name not in SHAPES:
+            kept += 1  # a record without any values takes memory too
+            if kept > MOST_RECORDS:
+                raise too_much("texts and blocks")
         if name in ("ENDBLK", "ENDSEC"):
             block = None
         if name == "EOF":
@@ -203,7 +210,9 @@ def records(data):
 def font_name(text):
     """A font such as "gdt.shx" or "AIGDT|b0|i0" by its bare name, when it is a GD&T font. Otherwise None."""
     name = text.split("|")[0].strip().lower().removesuffix(".shx").removesuffix(".ttf")
-    return name if "gdt" in name else None
+    if "gdt" not in name:
+        return None
+    return name if len(name) <= LONGEST_FONT else "gdt..."
 
 
 def plain(text, font=None):
@@ -320,14 +329,6 @@ def read_frame(text, callout):
     return rows, letter
 
 
-def point(values):
-    try:
-        found = [float(values[code][0]) for code in (10, 20)]
-    except (KeyError, ValueError):
-        return None
-    return found if all(map(math.isfinite, found)) else None
-
-
 def used_blocks(inserts):
     """The blocks that the drawing shows, directly or inside another one, from (block or None, block it uses) pairs."""
     uses, shown = {}, set()
@@ -430,6 +431,31 @@ def place_in(block, values):
     return block[:100]
 
 
+def is_invisible(name, values):
+    return number(values, 60, 0) == 1 or (name == "ATTRIB" and int(number(values, 70, 0)) % 2 == 1)
+
+
+def places_of(name, values):
+    """(at, scale, rotation) of each place of a block. One INSERT can be a grid of columns and rows."""
+    at = pair(values, 10)
+    if name == "ACAD_TABLE":  # the other codes mean something else in a table
+        along = pair(values, 11) or [1, 0]
+        yield at, [1, 1], round(math.degrees(math.atan2(along[1], along[0])), 4)
+        return
+    scale, rotation = [number(values, 41, 1), number(values, 42, 1)], number(values, 50, 0)
+    turn = math.radians(rotation)
+    for row in range(max(1, int(number(values, 71, 1))) if at else 1):
+        for column in range(max(1, int(number(values, 70, 1))) if at else 1):
+            across, up = column * number(values, 44, 0), row * number(values, 45, 0)
+            x = at and at[0] + across * math.cos(turn) - up * math.sin(turn)
+            y = at and at[1] + across * math.sin(turn) + up * math.cos(turn)
+            yield at and [round(x, 4), round(y, 4)], scale, rotation
+
+
+def shorten(text):
+    return text if len(text) <= LONGEST_TEXT else text[:LONGEST_TEXT] + "..."
+
+
 def cut(entries):
     """Shortens a list that is too long to print, and says whether it did."""
     left = MOST_PRINTED
@@ -447,7 +473,7 @@ class Drawing:
     def __init__(self):
         self.fonts, self.layers, self.boxed = {}, {}, {}
         self.frames, self.texts, self.dimensions, self.shapes, self.inserts = [], [], [], [], []
-        self.left_out, self.characters = {}, 0
+        self.left_out, self.characters, self.warnings = {}, 0, []
 
     def add(self, section, block, name, values):
         if name == "STYLE":
@@ -460,9 +486,11 @@ class Drawing:
             self.boxed[name_in(values, 2)] = is_boxed(values)
         elif section not in ("ENTITIES", "BLOCKS"):
             return
+        elif name != "TOLERANCE" and is_invisible(name, values):
+            return
         elif name in TEXTS:
             codes = {"MTEXT": (3, 1), "MULTILEADER": (304,)}.get(name, (1,))
-            text = "".join(value for code in codes for value in values.get(code, []))
+            text = "".join(value for code in codes for value in values.get(code, []) if value != "LEADER_LINE{")
             self.characters += len(text)
             if self.characters > MOST_TEXT:
                 raise too_much("text")
@@ -489,17 +517,18 @@ class Drawing:
         rows, letters = self.read_frames()
         dimensions, texts, loose = self.read_texts()
         shapes = self.read_shapes()
-        warnings = []
+        blocks = self.placed({entry["in"] for entry in [*texts, *shapes]})
+        warnings = self.warnings
         if loose:
             warnings.append(
-                "The drawing has GD&T symbols in loose texts, outside any frame object. "
-                "Read those frames from the picture of the drawing, and mark each one unsure."
+                "The drawing has GD&T symbols in loose texts, outside any frame object. Read those frames in a PDF of "
+                "the same drawing or, without one, from the texts listed here. Mark each one unsure."
             )
         if letters:
             warnings.append(f"Tolerance objects without a frame mark these datums: {', '.join(letters)}.")
         if not rows and not loose:
             warnings.append(
-                "No tolerance frames were found. Frames drawn as plain lines can only be seen in the picture."
+                "No tolerance frames were found. Frames drawn as plain lines can only be seen in a PDF of the drawing."
             )
         for what, found in (("dimensions", dimensions), ("texts", texts), ("shapes", shapes)):
             if cut(found):
@@ -511,7 +540,7 @@ class Drawing:
             "dimensions": dimensions,
             "texts": texts,
             "shapes": shapes,
-            "blocks": self.placed({entry["in"] for entry in [*texts, *shapes]}),
+            "blocks": blocks,
             "warnings": warnings,
         }
 
@@ -541,7 +570,9 @@ class Drawing:
             found, letter = read_frame(values.get(1, [""])[0], callout)
             in_block = block is not None and not is_layout(block)
             for row in found:
-                row["at"] = None if in_block else point(values)
+                row["at"] = None if in_block else pair(values, 10)
+                if is_invisible("TOLERANCE", values):
+                    doubt(row, "the file marks it as invisible")
                 if in_block and block not in self.shown:
                     doubt(row, f"it is in the block {quote(block)}, which the drawing doesn't seem to show")
             if letter and found:
@@ -555,19 +586,26 @@ class Drawing:
 
     def read_texts(self):
         """(dimensions, other texts, whether any of them has loose GD&T symbols)"""
-        texts, by_dimension, loose = [], {}, False
+        texts, by_block, loose, too_long = [], {}, False, 0
         for block, text, name, values in self.texts:
             if not self.is_shown(block):
                 continue
-            text = plain(text, self.fonts.get(name_in(values, 7)))
-            loose = loose or is_loose_symbol(text)
-            text = text.replace("\v", " | ").strip()
-            text = text if len(text) <= LONGEST_TEXT else text[:LONGEST_TEXT] + "..."
+            decoded = plain(text[:LONGEST_DECODED], self.fonts.get(name_in(values, 7)))
+            loose = loose or is_loose_symbol(decoded)
+            too_long += len(text) > LONGEST_DECODED or len(decoded) > LONGEST_TEXT
+            text = shorten(decoded.replace("\v", " | ").strip())
+            by_block.setdefault(block, []).append(text)
             if is_dimension(block):
-                by_dimension.setdefault(block, []).append(text)
-            elif text and self.is_in_view(block) and len(texts) <= MOST_LISTED:
+                continue
+            if text and self.is_in_view(block) and len(texts) <= MOST_LISTED:
                 at = pair(values, 12 if name == "MULTILEADER" else 10)
                 texts.append(self.drawn({"text": text, "at": at}, block, values))
+        if too_long:
+            self.warnings.append(f"{too_long} texts are too long to list whole. Read them in a PDF of the drawing.")
+        for outer, inner, name, _ in self.inserts:
+            if name == "ACAD_TABLE" and inner not in by_block:
+                self.left_out[(outer, name)] = self.left_out.get((outer, name), 0) + 1
+        by_block = {name: shorten(" ".join(found)) for name, found in by_block.items() if is_dimension(name)}
         dimensions = []
         for block, values in self.dimensions[: MOST_LISTED + 1]:
             if not self.is_shown(block):
@@ -575,11 +613,11 @@ class Drawing:
             kind = int(number(values, 70, 0)) % 8
             kind = KINDS[kind] if kind < len(KINDS) else None
             measured = None if kind == "angular" else number(values, 42)
-            shown = " ".join(by_dimension.get(name_in(values, 2), []))
-            written = plain(values.get(1, [""])[0] or "<>")[:LONGEST_TEXT]
+            shown = by_block.get(name_in(values, 2), "")
+            written = plain(values.get(1, [""])[0][:LONGEST_TEXT] or "<>")
             rebuilt = not shown and "<>" in written
             if not shown:
-                shown = written.replace("<>", "" if measured is None else f"{measured:g}").strip()
+                shown = shorten(written.replace("<>", "" if measured is None else f"{measured:g}").strip())
             boxed = is_boxed(values)
             entry = {
                 "text": shown,
@@ -614,7 +652,7 @@ class Drawing:
 
     def placed(self, used):
         """Where the blocks in `used`, and the ones around them, are inserted."""
-        inserts = [insert for insert in self.inserts if insert[2] == "INSERT" and self.is_in_view(insert[0])]
+        inserts = [insert for insert in self.inserts if insert[2] != "DIMENSION" and self.is_in_view(insert[0])]
         around = {}
         for outer, inner, *_ in inserts:
             around.setdefault(inner, set()).add(outer)
@@ -625,11 +663,15 @@ class Drawing:
             wanted |= new
             waiting += new
         found = []
-        for outer, inner, _, values in inserts:
-            if inner in wanted and len(found) < MOST_LISTED:
-                scale = [number(values, 41, 1), number(values, 42, 1)]
-                entry = {"name": inner[:100], "at": pair(values, 10), "scale": scale}
-                found.append(self.drawn({**entry, "rotation": number(values, 50, 0)}, outer, values))
+        for outer, inner, name, values in inserts:
+            if inner not in wanted:
+                continue
+            for at, scale, rotation in places_of(name, values):
+                if len(found) == MOST_LISTED:
+                    self.warnings.append(f"The drawing has more places of blocks than the {MOST_LISTED} listed here.")
+                    return found
+                entry = {"name": inner[:100], "at": at, "scale": scale, "rotation": rotation}
+                found.append(self.drawn(entry, outer, values))
         return found
 
 

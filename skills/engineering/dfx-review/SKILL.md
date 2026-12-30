@@ -1,6 +1,6 @@
 ---
 name: dfx-review
-description: DFx review (design for manufacturing, DFM) of one machined part from its drawing, a PDF or DXF. Use when the user wants a part drawing checked for missing, wrong or costly callouts before it goes to a shop, or asks for the GD&T in a DXF or STEP file.
+description: DFx review (design for manufacturing, DFM) of one machined part from its drawing, a PDF or DXF. Use when the user wants a part drawing checked for missing, wrong or costly callouts before it goes to a shop, or asks for the GD&T in a DXF or STEP file. For anything else about a STEP file, use the `step-reader` skill.
 argument-hint: "<drawing.pdf or drawing.dxf>"
 ---
 
@@ -19,12 +19,12 @@ For the GD&T in a file and nothing more, run `read_dxf.py` or `read_step.py` as 
 
 | The file is | Do |
 |---|---|
-| A scan, a photo, or a picture file | Refuse: small characters in a picture can't be read well enough to trust. Ask for the PDF or DXF exported from the CAD program. READING.md says how to tell a scan |
+| A scan, a photo, or a picture file | Refuse, also when it looks legible or its text was recognised: a picture can't be read well enough to trust. Say that nothing was checked, and ask for the PDF or DXF exported from the CAD program. READING.md says how to tell a scan |
 | A PDF with a callout cut off by the edge of the page | Stop, say which one, and ask for a new export |
 | A STEP model with no drawing | Say that a review needs the drawing, and offer to list the GD&T stored in the model |
 | Several parts, or an assembly | Ask which part to review |
-| A drawing that names ISO for its tolerances (ISO 1101, ISO 8015, "ISO GPS") | Tell the user that GD&T checks are skipped, because only ASME rules are checked. Do the rest. A general tolerance such as ISO 2768 alone doesn't make it one |
-| A part that isn't machined, such as bent sheet metal, a casting or a print | List the checks that don't apply: the machining rules, with the script's findings on rules 1 and 3, and lines 10 and 13 where no machining is asked for. Do the rest |
+| A drawing that names ISO for its tolerances (ISO 1101, ISO 8015, "ISO GPS") | Tell the user that GD&T checks are skipped, because only ASME rules are checked. Do the rest, line 9 included. A general tolerance such as ISO 2768 alone doesn't make it one |
+| A part that isn't machined by what its views show, such as bent sheet metal, a casting or a print | List the checks that don't apply: the machining rules, with the script's findings on rules 1 and 3, and lines 10 and 13 where no machining is asked for. Do the rest |
 
 _Done when_: the review goes on, or the user has the reason it stopped.
 
@@ -39,7 +39,7 @@ _Done when_: every size, frame, datum and note on every sheet is in `review.json
    ```sh
    python3 '<skill folder>/scripts/check_limits.py' '<temporary folder>/review.json'
    ```
-2. Settle what `not_run` says is missing, such as a `made_by` or two sizes with one name, and run it again.
+2. Settle what `not_run` says is missing, such as a `made_by` or two sizes with one name, and run it again. A fit code (`H7`) or a general tolerance such as `ISO 2768-m` stays in `not_run`: never fill in its limits from memory.
 3. Go through [CHECKS.md](CHECKS.md) line by line. Its tables give each finding's severity.
 4. Put the script's findings and yours in `findings`, and every check that couldn't be done in `not_run`. Report only what a line, a rule or a clear fault supports, and each problem once: the same one on identical features is one finding that names each.
 
@@ -52,13 +52,13 @@ _Done when_: every line and rule in CHECKS.md has passed, has a finding, or is i
 One message, with only the parts that apply:
 
 1. **Unsure values**: where each one is, your best reading, and what makes it unclear.
-2. **Sizes, tolerances or datum letters that a serious finding rests on**, because no 3D model confirms them: "I read ±0.1 on the slot width. Is that right?" A finding about something missing has nothing to confirm.
+2. **Sizes, tolerances or datum letters that a serious finding rests on**, because no 3D model confirms them: "I read ±0.1 on the slot width. Is that right?" A finding about something missing has nothing to confirm, except units: ask which unit it is.
 3. **Costly items**, together in one question: "Which of these are intended?"
 
 Ask about nothing else. With nothing to ask, go on. Otherwise wait for the answer, then:
 
 - Correct the values, clear their `unsure`, and repeat step 3 for what depends on them, replacing the script's earlier findings. A value that nobody can settle stays `unsure`.
-- Change each costly item that the engineer confirms to `note`. Change the rest to `serious`.
+- Change each costly item that the engineer confirms to `note`. Change the rest to `serious`. One that first appears after the answers stays `costly`: ask about it with the summary.
 
 When nobody is there to answer, leave the values `unsure` and the items `costly`, and give the summary with these questions open.
 
@@ -68,7 +68,7 @@ _Done when_: `review.json` holds the answers, or the questions are open because 
 
 Keep it short, in this order:
 
-1. What was reviewed: the part, the units, the drawing standard, and generic limits or the shop's by name.
+1. Whether the drawing can go to a shop. Not yet when anything under 2 to 4 applies: a callout that can't be read is enough. Then what was reviewed: the part, the units, the drawing standard, and generic limits or the shop's by name.
 2. **Every serious finding**: what, where, why, and the fix. For one that isn't sure, the reading it rests on.
 3. **What is still open**: each unanswered question, and each costly item nobody has confirmed, which counts as serious until someone does.
 4. **Callouts that couldn't be read for certain**: each has to be corrected on the drawing and exported again, also when an answer settled its value, because the shop can't read it either.
