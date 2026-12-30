@@ -1,0 +1,67 @@
+# Reading the drawing
+
+Write down what the drawing says, not what it should say. Read every sheet as one part.
+
+## A PDF
+
+The picture decides, and the file's own text only helps. Use the PDF tools that the app already has. In a shell that has them, these work:
+
+```sh
+pdftoppm -r 150 -png '<drawing.pdf>' '<temporary folder>/sheet'
+pdftoppm -r 400 -x 0 -y 0 -W 1600 -H 1200 -png '<drawing.pdf>' '<temporary folder>/zoom'
+pdftotext -layout '<drawing.pdf>' '<temporary folder>/text.txt'
+```
+
+1. Look at each whole sheet, turned so that the title block reads normally.
+2. Zoom in on every callout, until each character is clear. When this session can't zoom, say so, and mark what is too small to be certain.
+3. Compare the picture with the text. Text that the picture doesn't show isn't on the drawing.
+
+**A scan** is a sheet made of one picture: no text, and lines that turn into blocks when you zoom. Some CAD exports have no text either, because letters were turned into lines. Their lines stay sharp: read them from the picture alone.
+
+## A DXF
+
+```sh
+python3 '<skill folder>/scripts/read_dxf.py' '<drawing.dxf>' > '<temporary folder>/drawing.json'
+```
+
+The comment at the top of the script describes the JSON. Go through all of it:
+
+- **`frames`**: copy them as they are, and find what each one points to. A frame belongs to the note or size beside or above it, or to the feature at the end of its leader.
+- **`dimensions` and `texts`**: every size, note and title block line. `from` and `to` say what a size measures. What has `layer_off` isn't on the drawing.
+- **`shapes`**: the views. Group them by place into views, then name each feature: a circle in one view and dashed lines in another are one hole. A leader is often a plain line that starts at a note. This is how you see a feature that has no size or position.
+- **`warnings`**: act on each one. For GD&T that isn't in frame objects, ask for a PDF of the same drawing and read it there. Without one, read it from `texts`. Mark it unsure either way.
+
+A program that turns the DXF into a picture can drop or move texts, so where they differ, the JSON is right.
+
+## GD&T stored in a STEP file
+
+When the user gives the model as well, add its frames to the summary as a list of their own:
+
+```sh
+python3 '<skill folder>/scripts/read_step.py' '<model.stp>'
+```
+
+## Unsure
+
+Mark a value `"unsure": true` when any character of it is covered, overprinted, cut off, missing or a placeholder box, or when the picture and the text disagree. This goes for symbols too. Give your best reading. What the rest of the drawing makes likely doesn't make it certain. A value that reads clearly is never unsure, also when it looks wrong.
+
+## review.json
+
+```json
+{"units": "mm", "general_tolerance": null, "general_ra": null, "general_ra_place": null,
+ "dimensions": [{"feature": "", "value": 0.0, "tolerance": "as drawn or null", "basic": false, "reference": false, "unsure": false, "place": [0, 0, 0, 0], "ra": null, "made_by": null}],
+ "chains": [{"name": "", "parts": ["", ""], "overall": ""}],
+ "frames": [{"feature": "", "characteristic": "", "tolerance": 0.0, "diameter_zone": false, "material_condition": "MMC | LMC | null", "datums": ["A"], "unsure": false, "place": [0, 0, 0, 0]}],
+ "datums": [{"letter": "", "feature": "", "unsure": false, "place": [0, 0, 0, 0]}],
+ "findings": [{"title": "", "severity": "serious | costly | minor | note", "rule": "", "where": "", "why": "", "fix": "", "sure": true, "place": [0, 0, 0, 0]}],
+ "not_run": [{"check": "", "reason": ""}]}
+```
+
+The comment at the top of `check_limits.py` describes the fields it reads, and how to write a tolerance. Beyond that:
+
+- **`dimensions`**: one entry for each number, also for each one in a note: a pocket has a length, a width, a depth and a corner radius. Give each a `feature` name of its own. Write a size that the drawing gives twice as two entries with the same name.
+- **`units`**: when the drawing states none, use the likelier one here, and give what depends on it `"sure": false`.
+- **`made_by`**: the usual process, unless the drawing names one. Diameters and lengths of a turned part: `turned`. Faces, pockets, slots and outlines of other parts: `milled`. Holes: `drilled`, or `bored` or `reamed` when the drawing calls them that.
+- **`chains`**: each row of sizes along one line that has an overall size too.
+- **`place`**: the box around the callout, as left, top, right and bottom. In a PDF these are fractions of the sheet from 0 to 1, from its top left corner. In a DXF they are the drawing's own coordinates. `null` when it has no place, as for something missing.
+- On a drawing with several sheets, start `where` with the sheet.

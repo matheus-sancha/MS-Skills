@@ -164,9 +164,6 @@ class Structure(DxfCase):
         self.assertIn("datums: B", found["warnings"][0])
 
     def test_frames_inside_blocks(self):
-        def block(name, *entities):
-            return [record("BLOCK", (2, name)), *entities, record("ENDBLK")]
-
         found = self.read_text(
             dxf(
                 blocks=[
@@ -194,7 +191,7 @@ class Structure(DxfCase):
             record("TEXT", (1, "\\U+23E5")),
             record("TEXT", (1, "{\\Fswgdt;q}")),
             record("MULTILEADER", (304, "⏥")),
-            record("TEXT", (1, "x" * 2000 + "⏥")),
+            record("MTEXT", (1, "x" * 2000 + "⏥")),
         ):
             with self.subTest(entity):
                 found = self.read_text(dxf([entity], styles=style))
@@ -229,12 +226,187 @@ class Structure(DxfCase):
         note = record("MTEXT", (1, f"4X {gdt('n')}6.6 {gdt('v')}{gdt('n')}11 {gdt('x')}6"))
         self.assertEqual(self.read_text(dxf([note, frame(FLATNESS)]))["warnings"], [])
 
+    def test_a_long_general_note_is_not_a_loose_frame(self):
+        text = f"NOTES: {gdt('n')}10 ⌀12 " + "BREAK ALL EDGES. " * 100
+        self.assertEqual(self.read_text(dxf([record("MTEXT", (1, text)), frame(FLATNESS)]))["warnings"], [])
+
     def test_no_frames_at_all_is_said(self):
         self.assertIn("No tolerance frames", self.read_text(dxf())["warnings"][0])
 
     def test_a_position_that_is_not_a_number(self):
         found = self.read_text(dxf([frame(FLATNESS, x="nan"), frame(FLATNESS, y="?")]))["frames"]
         self.assertEqual([row["at"] for row in found], [None, None])
+
+
+def block(name, *entities):
+    return [record("BLOCK", (2, name)), *entities, record("ENDBLK")]
+
+
+def dimension(*more, style="S"):
+    return record("DIMENSION", (3, style), (70, 32), *more)
+
+
+class Sizes(DxfCase):
+    def dimensions(self, *entities, **more):
+        return self.read_text(dxf(entities, **more))["dimensions"]
+
+    def test_the_invented_parts_give_every_size_of_their_keys(self):
+        """Each dimension object, by what the drawing shows and whether it is boxed."""
+        for part in PARTS:
+            with self.subTest(part.stem):
+                expected = []
+                for size in key(part.stem)["dimensions"]:
+                    if "text" not in size:  # notes are texts, not dimension objects
+                        shown = f"{size['value']} {size['tolerance'] or ''}".strip()
+                        expected.append((f"({shown})" if size["reference"] else shown, size["basic"]))
+                found = self.read(part)
+                self.assertCountEqual([(size["text"], size["basic"]) for size in found["dimensions"]], expected)
+                texts = [entry["text"] for entry in found["texts"]]
+                for wanted in [size["text"] for size in key(part.stem)["dimensions"] if "text" in size]:
+                    self.assertIn(wanted, texts)
+                for wanted in filter(None, key(part.stem)["notes"]):
+                    self.assertIn(wanted, texts)
+
+    def test_the_text_is_what_the_drawing_shows(self):
+        stacked = record("MTEXT", (1, "\\A1;{\\H0.7x;%%c}20\\S+0.021^ 0;"))
+        cases = (
+            ("⌀20 +0.021/0", None, dimension((2, "*D1"), (1, "<>"), (42, "20.0")), block("*D1", stacked)),
+            ("20 TYP", True, dimension((1, "<> TYP"), (42, "20.0")), ()),
+            ("20.5", True, dimension((1, ""), (42, "20.5")), ()),
+            ("20 ±0.1", None, dimension((1, "20 %%p0.1"), (42, "20.5")), ()),
+            ("", True, dimension(), ()),
+            ("", None, dimension((1, " "), (42, "20.5")), ()),
+            ("", True, record("DIMENSION", (70, 34), (42, "0.7854")), ()),  # an angle, stored in radians
+        )
+        for text, unsure, entity, blocks in cases:
+            with self.subTest(text):
+                found = self.read_text(dxf([entity], blocks=blocks))
+                self.assertEqual([(size["text"], size.get("unsure")) for size in found["dimensions"]], [(text, unsure)])
+                self.assertEqual(found["texts"], [])
+
+    def test_a_boxed_size_is_basic(self):
+        def style(gap):
+            return [record("DIMSTYLE", (2, "S"), (147, gap))]
+
+        def own(gap):
+            return dimension((1000, "DSTYLE"), (1070, "41"), (1040, "147"), (1070, "147"), (1040, gap))
+
+        for basic, entity, styles in (
+            (True, dimension(), style("-0.5")),
+            (False, dimension(), style("0.5")),
+            (True, own("-1.0"), style("0.5")),
+            (False, own("1.0"), style("-0.5")),
+            (False, dimension(style="other"), style("-0.5")),
+        ):
+            with self.subTest((entity, styles)):
+                self.assertEqual([size["basic"] for size in self.dimensions(entity, styles=styles)], [basic])
+
+    def test_where_and_what_it_measures(self):
+        points = [(11, 5), (21, 6), (13, 0), (23, 0), (14, 10), (24, 0)]
+        found = self.dimensions(dimension(*points), record("DIMENSION", (70, 163)))
+        self.assertEqual(
+            [found[0][field] for field in ("kind", "from", "to", "at")], ["linear", [0, 0], [10, 0], [5, 6]]
+        )
+        self.assertEqual([found[1][field] for field in ("kind", "from", "to", "at")], ["diameter", None, None, None])
+
+
+class Outline(DxfCase):
+    LINE = record("LINE", (8, "EDGES"), (10, 0), (20, 0), (11, 5), (21, 1))
+
+    def test_each_kind_of_shape(self):
+        points = [(10, 0), (20, 0), (10, 4), (20, 0)]
+        found = self.read_text(
+            dxf(
+                [
+                    self.LINE,
+                    record("CIRCLE", (10, 1), (20, 2), (40, 3)),
+                    record("ARC", (10, 1), (20, 2), (40, 3), (50, 0), (51, 90)),
+                    record("LWPOLYLINE", (70, 1), *points),
+                    record("LWPOLYLINE", *points, (42, "0.5")),
+                    record("LEADER", *points),
+                ]
+            )
+        )
+        self.assertEqual(
+            [{name: value for name, value in shape.items() if name != "in"} for shape in found["shapes"]],
+            [
+                {"line": [0, 0, 5, 1]},
+                {"circle": [1, 2, 3]},
+                {"arc": [1, 2, 3, 0, 90]},
+                {"path": [[0, 0], [4, 0]], "closed": True, "curved": False},
+                {"path": [[0, 0], [4, 0]], "closed": False, "curved": True},
+                {"leader": [[0, 0], [4, 0]]},
+            ],
+        )
+
+    def test_hidden_edges_and_layers_that_are_off(self):
+        layers = [
+            record("LAYER", (2, "Edges"), (6, "HIDDEN"), (62, 7)),
+            record("LAYER", (2, "OFF"), (62, -7)),
+            record("LAYER", (2, "FROZEN"), (70, 1)),
+        ]
+        entities = [
+            self.LINE,
+            [*self.LINE, (6, "Continuous")],
+            record("TEXT", (8, "off"), (1, "a")),
+            record("TEXT", (8, "frozen"), (1, "b")),
+            record("TEXT", (8, "edges"), (1, "c")),
+        ]
+        found = self.read_text(dxf(entities, styles=layers))
+        self.assertEqual([shape.get("linetype") for shape in found["shapes"]], ["HIDDEN", None])
+        self.assertEqual([text.get("layer_off") for text in found["texts"]], [True, True, None])
+
+    def test_places_in_blocks_and_on_paper(self):
+        view = record("INSERT", (2, "view"), (10, 100), (20, 50), (41, 2), (42, 2), (50, 90))
+        found = self.read_text(
+            dxf(
+                blocks=[
+                    *block("PART", self.LINE),
+                    *block("VIEW", record("INSERT", (2, "PART"), (10, 1), (20, 1))),
+                    *block("*D1", self.LINE, record("INSERT", (2, "ARROW"))),
+                    *block("ARROW", self.LINE, record("SPLINE")),
+                    *block("SPARE", self.LINE, record("TEXT", (1, "spare")), record("SPLINE")),
+                    *block("*Paper_Space", record("TEXT", (1, "title"))),
+                ],
+                entities=[view, dimension((2, "*D1")), record("TEXT", (1, "note"), (67, 1)), record("SPLINE")],
+            )
+        )
+        self.assertEqual([shape["in"] for shape in found["shapes"]], ["PART"])
+        self.assertEqual(
+            [(text["text"], text["in"]) for text in found["texts"]], [("title", "paper"), ("note", "paper")]
+        )
+        self.assertCountEqual(
+            found["blocks"],
+            [
+                {"name": "VIEW", "in": "model", "at": [100, 50], "scale": [2, 2], "rotation": 90},
+                {"name": "PART", "in": "VIEW", "at": [1, 1], "scale": [1, 1], "rotation": 0},
+            ],
+        )
+        self.assertIn("not listed here: 1 SPLINE.", found["warnings"][-1])
+
+    def test_a_shape_that_cannot_be_read_for_certain_is_counted_not_listed(self):
+        for shape in (
+            record("CIRCLE", (10, 1), (20, 2)),
+            record("CIRCLE", (10, 1), (20, 2), (40, "nan")),
+            record("CIRCLE", (10, 1), (20, 2), (40, 3), (230, "-1.0")),
+            record("LWPOLYLINE", (10, 1), (20, 2), (10, 3)),
+            record("LWPOLYLINE", *[(10, 1), (20, 2)] * 501),
+        ):
+            with self.subTest(shape[:4]):
+                found = self.read_text(dxf([shape]))
+                self.assertEqual(found["shapes"], [])
+                self.assertIn(f"1 {shape[0][1]}", found["warnings"][-1])
+
+    def test_a_long_list_is_cut_and_said(self):
+        for entity, what in (
+            (self.LINE, "shapes"),
+            (record("TEXT", (1, "a")), "texts"),
+            (dimension((1, "1")), "dimensions"),
+        ):
+            with self.subTest(what):
+                found = self.read_text(dxf([entity] * 6000))
+                self.assertLess(len(json.dumps(found)), 350_000)
+                self.assertIn(f"more {what} than the {len(found[what])} listed", found["warnings"][-1])
 
 
 class BadFiles(DxfCase):
@@ -251,6 +423,7 @@ class BadFiles(DxfCase):
             " more tolerance frames": dxf([frame("-A-")] * 10_001),
             "more tolerance frames ": dxf([frame("⏥%%v1^J" * 100)] * 101),
             "more texts": dxf([record("TEXT", *[(1, "a")] * 1_000_001)]),
+            "more text than": dxf([record("MTEXT", (1, "{}" * 500))] * 5_001),
         }
         for reason, content in cases.items():
             with self.subTest(reason):

@@ -1,4 +1,4 @@
-"""Reads the GD&T tolerance frames in a DXF drawing and prints them as JSON.
+"""Reads the GD&T tolerance frames, sizes, notes and lines of a DXF drawing and prints them as JSON.
 
     python3 read_dxf.py <file.dxf>
 
@@ -17,14 +17,36 @@ Output:
         at                  [x, y] where the frame is inserted, or null inside a block
         marks_datum         the datum letter tied to the frame, only when there is one
         feature, place      empty: the file doesn't say what a frame points to
-    warnings  sentences about what the frames can't show
+    dimensions  one entry per dimension object:
+        text        what the drawing shows, such as "20 ±0.1" or "(30)", or "" when it shows none
+        measured    the length that the CAD program stored with it, or null. Always null for an angle,
+                    which is stored in another unit than the drawing shows
+        basic       true when the size is boxed
+        kind        "linear", "angular", "diameter", "radius" or "ordinate"
+        from, to    the two points it measures between, or null
+        at          the middle of its text
+        unsure      true when the file doesn't hold the text as drawn: `text` is then made from
+                    `measured`, and a tolerance can be missing from it
+    texts     {text, at} of every other note, title block text and datum letter
+    shapes    the lines of the views, each one of
+        {"line": [x1, y1, x2, y2]}          {"circle": [x, y, radius]}
+        {"arc": [x, y, radius, start angle, end angle]}
+        {"path": [[x, y], ...], "closed": bool, "curved": bool}      {"leader": [[x, y], ...]}
+        with "linetype" when it isn't a full line: hidden edges are usually dashed
+    blocks    [{name, in, at, scale, rotation}] where each block that holds texts or shapes is placed
+    warnings  sentences about what the lists above can't show
 
-Symbols are looked up, never guessed. Hidden layers are read too.
+Dimensions, texts and shapes say where they are with "in": "model", "paper", or the name of a block,
+whose places count from the block's own origin. "layer_off" marks what a viewer doesn't show.
+Lengths and angles are in the drawing's own unit and in degrees.
+
+Symbols are looked up, never guessed. Frames on hidden layers are read too.
 A file that can't be read prints {"error": reason} and exits 1.
 """
 
 import codecs
 import io
+import json
 import math
 import re
 import sys
@@ -53,6 +75,7 @@ CODES = {
     "k": "⌒", "r": "◎", "t": "⌰", "u": "⏤", "n": "⌀", "m": "Ⓜ", "l": "Ⓛ", "s": "Ⓢ", "p": "Ⓟ",
 }  # fmt: skip
 SAME = {"⊥": "⟂", "⫽": "∥", "Ø": "⌀", "ø": "⌀", "∅": "⌀"}
+AS_ONE = str.maketrans(SAME)
 CHARACTERISTICS = {
     "∠": "angularity", "⟂": "perpendicularity", "⏥": "flatness", "⌓": "profile of a surface", "○": "circularity",
     "∥": "parallelism", "⌭": "cylindricity", "↗": "circular runout", "⌯": "symmetry", "⌖": "position",
@@ -67,10 +90,11 @@ TEXT = re.compile(
     r"|\\[Ff](?P<font>[^;\\{}]{0,200});"
     r"|(?P<skip>\\[ACHQTWp][^;\\{}]{0,60};|\\[LlOoKk]|%%[UuOoKk])"
     r"|(?P<line>\\P|\^J|\n)"
+    r"|\\S(?P<stack>[^;\\{}]{1,60});"
     r"|\\(?P<plain>[\\{}~])"
     r"|%%(?P<code>[CcDdPpVv%])"
     r"|(?P<brace>[{}])"
-    r"|(?P<other>.)",
+    r"|(?P<other>[^\\{}%^\n]+|.)",
     re.DOTALL,
 )
 CODE = {"c": "⌀", "d": "°", "p": "±", "v": "\v", "%": "%"}
@@ -80,9 +104,20 @@ LETTER = r"[A-Z]{1,2}(?:\s*[ⓂⓁⓈ])?"
 DATUM = re.compile(rf"{LETTER}(?:\s*-\s*{LETTER}){{0,{MOST_DATUMS - 1}}}")
 
 LONGEST_FRAME = 1000  # characters, formatting included
-# What a text must hold to be a loose symbol, unless its style has a symbol font.
-MAYBE_SYMBOL = re.compile(rf"gdt|\\U\+|[{''.join([*CHARACTERISTICS, *SAME])}]", re.IGNORECASE)
-CODES_READ = {1, 2, 3, 4, 7, 10, 20, 304, 1000}
+MOST_TEXT = 5_000_000  # characters in the texts of one file
+MOST_LISTED = 5_000  # dimensions, texts and shapes, each
+MOST_PRINTED = 300_000  # characters printed of each of those lists
+MOST_POINTS = 500  # in one shape
+LONGEST_TEXT = 4_000  # characters printed of one text
+
+TEXTS = {"TEXT", "MTEXT", "ATTRIB", "MULTILEADER"}
+SHAPES = {"LINE", "CIRCLE", "ARC", "LWPOLYLINE", "LEADER"}
+NOT_LISTED = {"ELLIPSE", "SPLINE", "POLYLINE", "HATCH", "SOLID", "REGION", "3DSOLID", "IMAGE", "OLE2FRAME", "VIEWPORT"}
+KINDS = ("linear", "linear", "angular", "diameter", "radius", "angular", "ordinate")
+CODES_READ = {
+    1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 40, 41, 42, 50, 51, 62, 67, 70, 147, 230,
+    304, 1000, 1040, 1070,
+}  # fmt: skip
 
 
 # ── DXF text ───────────────────────────────────────────────────────────────────
@@ -112,7 +147,7 @@ def lines(data):
 
 def records(data):
     """(section, block, name, {group code: [values]}) for each record this script needs."""
-    needed = {"TOLERANCE", "TEXT", "MTEXT", "ATTRIB", "MULTILEADER", "STYLE", "INSERT", "DIMENSION", "ACAD_TABLE"}
+    needed = {"TOLERANCE", "STYLE", "LAYER", "DIMSTYLE", "INSERT", "DIMENSION", "ACAD_TABLE"} | TEXTS | SHAPES
     source = lines(data)
     section = block = name = None
     values, started, ended, number, kept = {}, False, False, 0, 0
@@ -132,7 +167,14 @@ def records(data):
         started = True
         if code != 0:
             if code in CODES_READ and (name in needed or name in ("SECTION", "BLOCK")):
-                values.setdefault(code, []).append(value)
+                found = values.setdefault(code, [])
+                if name in SHAPES:  # not kept for long, so only each one's own length counts
+                    if len(found) <= MOST_POINTS:
+                        found.append(value)
+                    continue
+                found.append(value)
+                if code in (1040, 1070):
+                    values.setdefault("extended", []).append((code, value.strip()))
                 kept += 1
                 if kept > MOST_RECORDS:
                     raise too_much("texts and blocks")
@@ -141,7 +183,7 @@ def records(data):
             section = values.get(2, [""])[0].strip()
         elif name == "BLOCK":
             block = values.get(2, [""])[0].strip()
-        elif name in needed:
+        elif name in needed or name in NOT_LISTED:
             yield section, block, name, values
         name, values = value.strip(), {}
         if name in ("ENDBLK", "ENDSEC"):
@@ -186,13 +228,19 @@ def plain(text, font=None):
             found.append(CODE[value.lower()])
         elif kind == "plain":
             found.append(" " if value == "~" else value)
+        elif kind == "stack":  # two limits one above the other: "+0.02^ 0"
+            found.append(" " + "/".join(part.strip() for part in re.split(r"[\^/#]", value)))
         elif kind != "skip":
-            character = chr(int(value, 16)) if kind == "unicode" else value
-            if font and (character.islower() or font not in FONTS) and not character.isspace():
-                known = font in FONTS and CODES.get(character)
-                found.append(known or f"<{font}:{character}>")
-            else:
-                found.append(SAME.get(character, character))
+            characters = chr(int(value, 16)) if kind == "unicode" else value
+            if not font:
+                found.append(characters.translate(AS_ONE))
+                continue
+            for character in characters:
+                if (character.islower() or font not in FONTS) and not character.isspace():
+                    known = font in FONTS and CODES.get(character)
+                    found.append(known or f"<{font}:{character}>")
+                else:
+                    found.append(SAME.get(character, character))
     return "".join(found)
 
 
@@ -298,78 +346,299 @@ def is_layout(block):
     return block[:1] in ("*", "$") and block[1:].startswith(("MODEL_SPACE", "PAPER_SPACE"))
 
 
-def is_loose_symbol(text, font):
-    """True for a characteristic symbol, or any letter of a GD&T font whose symbols aren't known.
+def is_dimension(block):
+    return (block or "").startswith("*D")
+
+
+def is_loose_symbol(text):
+    """True when decoded text has a characteristic symbol, or any letter of a GD&T font whose symbols aren't known.
 
     A diameter, depth or counterbore symbol doesn't count: hole notes use those.
     """
-    if not font and not MAYBE_SYMBOL.search(text):
-        return False
-    if len(text) > LONGEST_FRAME:
-        return True  # a warning too many costs less than taking a very long text apart
-    text = plain(text, font)
-    fonts = re.findall(r"<([^<>:]{1,200}):", text)
-    return any(character in CHARACTERISTICS for character in text) or any(map(is_strange_font, fonts))
+    if any(character in CHARACTERISTICS for character in text):
+        return True
+    return "gdt" in text and any(map(is_strange_font, re.findall(r"<([^<>:]{1,200}):", text)))
 
 
 def is_strange_font(name):
     return "gdt" in name and name not in FONTS
 
 
-def read(path):
-    fonts, frames, texts, inserts, letters = {}, [], [], [], []
-    for section, block, name, values in records(read_file(path)):
-        block = block and block.upper()
+# ── Sizes, notes and lines ─────────────────────────────────────────────────────
+
+
+def number(values, code, otherwise=None):
+    try:
+        found = float(values[code][0])
+    except (KeyError, ValueError):
+        return otherwise
+    return round(found, 4) if abs(found) < 1e9 else otherwise  # also false for nan
+
+
+def pair(values, code):
+    found = [number(values, code), number(values, code + 10)]
+    return None if None in found else found
+
+
+def path(values):
+    """Every point of a shape that has many, or None when one can't be read."""
+    across, up = values.get(10, []), values.get(20, [])
+    if len(across) != len(up) or not 2 <= len(across) <= MOST_POINTS:
+        return None
+    found = [pair({10: [x], 20: [y]}, 10) for x, y in zip(across, up)]
+    return None if None in found else found
+
+
+def shape_of(name, values):
+    """A shape in the form the top of this file describes, or None when it can't be read for certain."""
+    if number(values, 230, 1) < 0:  # drawn from behind, so its places are mirrored
+        return None
+    if name in ("LWPOLYLINE", "LEADER"):
+        points = path(values)
+        if points is None:
+            return None
+        if name == "LEADER":
+            return {"leader": points}
+        curved = any(bulge.strip().strip("-0.") for bulge in values.get(42, []))
+        return {"path": points, "closed": int(number(values, 70, 0)) % 2 == 1, "curved": curved}
+    codes = {"LINE": (10, 20, 11, 21), "CIRCLE": (10, 20, 40), "ARC": (10, 20, 40, 50, 51)}[name]
+    found = [number(values, code) for code in codes]
+    return None if None in found else {name.lower(): found}
+
+
+def is_boxed(values):
+    """A negative gap around the text is how a DXF says that a size is basic. None when it doesn't say."""
+    if 147 in values:
+        return number(values, 147, 0) < 0
+    extended = values.get("extended", [])
+    for (code, value), (_, gap) in zip(extended, extended[1:]):
+        if (code, value) == (1070, "147"):
+            return gap.startswith("-")
+    return None
+
+
+def name_in(values, code):
+    return values.get(code, [""])[0].strip().upper()
+
+
+def place_in(block, values):
+    """Which space or block something is drawn in."""
+    if block is None:
+        return "paper" if number(values, 67) == 1 else "model"
+    if is_layout(block):
+        return "paper" if "PAPER" in block else "model"
+    return block[:100]
+
+
+def cut(entries):
+    """Shortens a list that is too long to print, and says whether it did."""
+    left = MOST_PRINTED
+    for count, entry in enumerate(entries):
+        left -= len(json.dumps(entry))
+        if left < 0 or count == MOST_LISTED:
+            del entries[count:]
+            return True
+    return False
+
+
+class Drawing:
+    """What the file draws, collected in one pass and put in order after it: styles can come later than their use."""
+
+    def __init__(self):
+        self.fonts, self.layers, self.boxed = {}, {}, {}
+        self.frames, self.texts, self.dimensions, self.shapes, self.inserts = [], [], [], [], []
+        self.left_out, self.characters = {}, 0
+
+    def add(self, section, block, name, values):
         if name == "STYLE":
             files = values.get(3, []) + values.get(4, []) + values.get(1000, [])
-            fonts[values.get(2, [""])[0].strip().upper()] = next(filter(None, map(font_name, files)), None)
+            self.fonts[name_in(values, 2)] = next(filter(None, map(font_name, files)), None)
+        elif name == "LAYER":
+            off = number(values, 62, 0) < 0 or int(number(values, 70, 0)) % 2 == 1
+            self.layers[name_in(values, 2)] = (off, name_in(values, 6))
+        elif name == "DIMSTYLE":
+            self.boxed[name_in(values, 2)] = is_boxed(values)
         elif section not in ("ENTITIES", "BLOCKS"):
-            continue
-        elif name in ("INSERT", "DIMENSION", "ACAD_TABLE"):
-            inserts.append((block, values.get(2, [""])[0].strip().upper()))
-        elif name == "TOLERANCE":
-            frames.append((block, values))
-            if len(frames) > MOST_FRAMES:
-                raise too_much("tolerance frames")
-        else:
+            return
+        elif name in TEXTS:
             codes = {"MTEXT": (3, 1), "MULTILEADER": (304,)}.get(name, (1,))
             text = "".join(value for code in codes for value in values.get(code, []))
-            texts.append((block, values.get(7, [""])[0].strip().upper(), text))
+            self.characters += len(text)
+            if self.characters > MOST_TEXT:
+                raise too_much("text")
+            self.texts.append((block, text, name, values))
+        elif name in SHAPES:
+            if len(self.shapes) <= MOST_LISTED and not is_dimension(block):
+                self.shapes.append((block, name, values))
+        elif name in NOT_LISTED:
+            self.left_out[(block, name)] = self.left_out.get((block, name), 0) + 1
+        elif name == "TOLERANCE":
+            self.frames.append((block, values))
+            if len(self.frames) > MOST_FRAMES:
+                raise too_much("tolerance frames")
+        else:
+            self.inserts.append((block, name_in(values, 2), name, values))
+            if name == "DIMENSION":
+                self.dimensions.append((block, values))
 
-    shown = used_blocks(inserts)
-    rows = []
-    for callout, (block, values) in enumerate(frames, 1):
-        found, letter = read_frame(values.get(1, [""])[0], callout)
-        in_block = block is not None and not is_layout(block)
-        for row in found:
-            row["at"] = None if in_block else point(values)
-            if in_block and block not in shown:
-                doubt(row, f"it is in the block {quote(block)}, which the drawing doesn't seem to show")
-        if letter and found:
-            found[-1]["marks_datum"] = letter
-        elif letter:
-            letters.append(letter)
-        rows += found
-        if len(rows) > MOST_FRAMES:
-            raise too_much("tolerance frames")
+    def finish(self):
+        uses = [(outer, inner) for outer, inner, *_ in self.inserts]
+        self.shown = used_blocks(uses)
+        # A dimension draws its own block, with its text and arrows. Those aren't notes or lines of a view.
+        self.in_views = used_blocks([(outer, inner) for outer, inner in uses if not is_dimension(inner)])
+        rows, letters = self.read_frames()
+        dimensions, texts, loose = self.read_texts()
+        shapes = self.read_shapes()
+        warnings = []
+        if loose:
+            warnings.append(
+                "The drawing has GD&T symbols in loose texts, outside any frame object. "
+                "Read those frames from the picture of the drawing, and mark each one unsure."
+            )
+        if letters:
+            warnings.append(f"Tolerance objects without a frame mark these datums: {', '.join(letters)}.")
+        if not rows and not loose:
+            warnings.append(
+                "No tolerance frames were found. Frames drawn as plain lines can only be seen in the picture."
+            )
+        for what, found in (("dimensions", dimensions), ("texts", texts), ("shapes", shapes)):
+            if cut(found):
+                warnings.append(f"The drawing has more {what} than the {len(found)} listed here.")
+        if names := self.names_left_out():
+            warnings.append(f"Drawn, but not listed here: {names}.")
+        return {
+            "frames": rows,
+            "dimensions": dimensions,
+            "texts": texts,
+            "shapes": shapes,
+            "blocks": self.placed({entry["in"] for entry in [*texts, *shapes]}),
+            "warnings": warnings,
+        }
 
-    warnings = []
-    loose = any(
-        is_loose_symbol(text, fonts.get(style))
-        for block, style, text in texts
-        if block is None or is_layout(block) or block in shown
-    )
-    if loose:
-        warnings.append(
-            "The drawing has GD&T symbols in loose texts, outside any frame object. "
-            "Read those frames from the picture of the drawing, and mark each one unsure."
-        )
-    if letters:
-        warnings.append(f"Tolerance objects without a frame mark these datums: {', '.join(letters)}.")
-    if not rows and not loose:
-        warnings.append("No tolerance frames were found. Frames drawn as plain lines can only be seen in the picture.")
-    return {"frames": rows, "warnings": warnings}
+    def is_shown(self, block):
+        return block is None or is_layout(block) or block in self.shown
+
+    def is_in_view(self, block):
+        return block is None or is_layout(block) or block in self.in_views
+
+    def names_left_out(self):
+        found = {}
+        for (block, name), count in self.left_out.items():
+            if self.is_in_view(block):
+                found[name] = found.get(name, 0) + count
+        return ", ".join(f"{count} {name}" for name, count in sorted(found.items()))
+
+    def drawn(self, entry, block, values):
+        """Adds where something is, and whether a viewer shows it."""
+        entry["in"] = place_in(block, values)
+        if self.layers.get(name_in(values, 8), (False, ""))[0]:
+            entry["layer_off"] = True
+        return entry
+
+    def read_frames(self):
+        rows, letters = [], []
+        for callout, (block, values) in enumerate(self.frames, 1):
+            found, letter = read_frame(values.get(1, [""])[0], callout)
+            in_block = block is not None and not is_layout(block)
+            for row in found:
+                row["at"] = None if in_block else point(values)
+                if in_block and block not in self.shown:
+                    doubt(row, f"it is in the block {quote(block)}, which the drawing doesn't seem to show")
+            if letter and found:
+                found[-1]["marks_datum"] = letter
+            elif letter:
+                letters.append(letter)
+            rows += found
+            if len(rows) > MOST_FRAMES:
+                raise too_much("tolerance frames")
+        return rows, letters
+
+    def read_texts(self):
+        """(dimensions, other texts, whether any of them has loose GD&T symbols)"""
+        texts, by_dimension, loose = [], {}, False
+        for block, text, name, values in self.texts:
+            if not self.is_shown(block):
+                continue
+            text = plain(text, self.fonts.get(name_in(values, 7)))
+            loose = loose or is_loose_symbol(text)
+            text = text.replace("\v", " | ").strip()
+            text = text if len(text) <= LONGEST_TEXT else text[:LONGEST_TEXT] + "..."
+            if is_dimension(block):
+                by_dimension.setdefault(block, []).append(text)
+            elif text and self.is_in_view(block) and len(texts) <= MOST_LISTED:
+                at = pair(values, 12 if name == "MULTILEADER" else 10)
+                texts.append(self.drawn({"text": text, "at": at}, block, values))
+        dimensions = []
+        for block, values in self.dimensions[: MOST_LISTED + 1]:
+            if not self.is_shown(block):
+                continue
+            kind = int(number(values, 70, 0)) % 8
+            kind = KINDS[kind] if kind < len(KINDS) else None
+            measured = None if kind == "angular" else number(values, 42)
+            shown = " ".join(by_dimension.get(name_in(values, 2), []))
+            written = plain(values.get(1, [""])[0] or "<>")[:LONGEST_TEXT]
+            rebuilt = not shown and "<>" in written
+            if not shown:
+                shown = written.replace("<>", "" if measured is None else f"{measured:g}").strip()
+            boxed = is_boxed(values)
+            entry = {
+                "text": shown,
+                "measured": measured,
+                "basic": bool(self.boxed.get(name_in(values, 3)) if boxed is None else boxed),
+                "kind": kind,
+                "from": pair(values, 13),
+                "to": pair(values, 14),
+                "at": pair(values, 11),
+            }
+            if rebuilt:
+                entry["unsure"] = True
+            dimensions.append(self.drawn(entry, block, values))
+        return dimensions, texts, loose
+
+    def read_shapes(self):
+        found = []
+        for block, name, values in self.shapes:
+            if not self.is_in_view(block):
+                continue
+            shape = shape_of(name, values)
+            if shape is None:
+                self.left_out[(block, name)] = self.left_out.get((block, name), 0) + 1
+                continue
+            linetype = name_in(values, 6)
+            if linetype in ("", "BYLAYER"):
+                linetype = self.layers.get(name_in(values, 8), (False, ""))[1]
+            if linetype not in ("", "CONTINUOUS", "BYBLOCK"):
+                shape["linetype"] = linetype[:40]
+            found.append(self.drawn(shape, block, values))
+        return found
+
+    def placed(self, used):
+        """Where the blocks in `used`, and the ones around them, are inserted."""
+        inserts = [insert for insert in self.inserts if insert[2] == "INSERT" and self.is_in_view(insert[0])]
+        around = {}
+        for outer, inner, *_ in inserts:
+            around.setdefault(inner, set()).add(outer)
+        waiting = [name for name in used if name in around]
+        wanted = set(waiting)
+        while waiting:
+            new = {outer for outer in around.get(waiting.pop(), ()) if outer in around} - wanted
+            wanted |= new
+            waiting += new
+        found = []
+        for outer, inner, _, values in inserts:
+            if inner in wanted and len(found) < MOST_LISTED:
+                scale = [number(values, 41, 1), number(values, 42, 1)]
+                entry = {"name": inner[:100], "at": pair(values, 10), "scale": scale}
+                found.append(self.drawn({**entry, "rotation": number(values, 50, 0)}, outer, values))
+        return found
+
+
+def read(path):
+    drawing = Drawing()
+    for section, block, name, values in records(read_file(path)):
+        drawing.add(section, block and block.upper(), name, values)
+    return drawing.finish()
 
 
 if __name__ == "__main__":
-    run(read, "Print the GD&T tolerance frames of a DXF drawing as JSON.")
+    run(read, "Print the tolerance frames, sizes, notes and lines of a DXF drawing as JSON.")

@@ -39,6 +39,8 @@ class Grades(LimitsCase):
             (20, "+/-0,05", "IT10"),
             (20, "+0.021/0", "IT7"),
             (20, "-0.02 / -0.041", "IT7"),
+            (20, "19.987 to 20", "IT6"),
+            (20, "20,000 to 19,987", None),
             # Published grades, whose rounding the 5% covers.
             (3, "0/-0.006", "IT6"),
             (50, "+0.025/0", "IT7"),
@@ -50,7 +52,7 @@ class Grades(LimitsCase):
         ):
             with self.subTest((value, tolerance)):
                 found = self.check(size(value=value, tolerance=tolerance, made_by="turned"))
-                self.assertEqual(found["limits"][0]["grade"], grade)
+                self.assertEqual([entry["grade"] for entry in found["limits"]], [grade] if grade else [])
 
     def test_inches_are_the_same_as_millimetres(self):
         found = self.check(size(value=0.7874, tolerance="±0.002"), units="inch")["limits"][0]
@@ -87,8 +89,9 @@ class Grades(LimitsCase):
                 self.assertEqual((found["findings"], len(found["not_run"])), ([], 1))
                 self.assertIn(reason, found["not_run"][0]["reason"])
 
-    def test_basic_and_reference_sizes_have_no_grade(self):
-        found = self.check(size(basic=True), size(reference=True), general_tolerance="±0.001")
+    def test_basic_sizes_reference_sizes_and_angles_have_no_grade(self):
+        sizes = [size("a", basic=True), size("b", reference=True), size("c", angle=True, tolerance="±0.5")]
+        found = self.check(*sizes, general_tolerance="±0.001")
         self.assertEqual((found["limits"], found["findings"], found["not_run"]), ([], [], []))
 
     def test_the_general_tolerance_fills_in(self):
@@ -151,6 +154,14 @@ class Roughness(LimitsCase):
         )
         self.assertEqual([entry["check"] for entry in found["not_run"]], ["surface finish of slot"])
 
+    def test_one_finding_for_several_features_has_no_feature_s_place(self):
+        note, first, second = [9, 9, 9, 9], [1, 2, 3, 4], [5, 6, 7, 8]
+        sizes = [size("hole", tolerance="±0.05", place=first), size("bore", tolerance="±0.05", place=second)]
+        self.assertEqual(self.finding(*sizes, general_ra=0.2)["place"], None)
+        self.assertEqual(self.finding(*sizes, general_ra=0.2, general_ra_place=note)["place"], note)
+        self.assertEqual(self.finding(sizes[0], general_ra=0.2)["place"], first)
+        self.assertEqual(self.finding(*sizes, general_ra=0.2, general_ra_place="title block")["place"], None)
+
     def test_what_cannot_be_checked_is_listed(self):
         self.assertIn("made_by", self.check(general_ra=0.8)["not_run"][0]["reason"])
         self.assertIn("'N7'", self.check(general_ra="N7")["not_run"][0]["reason"])
@@ -195,7 +206,7 @@ class Chains(LimitsCase):
         for listed, checked, reason in (
             (sizes, line, "not every size"),
             (sizes, chain(["length 0", "gap"], "overall"), "no dimensions are called 'gap'"),
-            (sizes + sizes[:1], line, "2 dimensions are called 'length 0'"),
+            (sizes + [size("length 0", 31)], line, "2 dimensions are called 'length 0'"),
             (sizes, chain(["length 0"], "overall"), "at least two"),
             (sizes, chain(["length 0", "length 1"], None), "'None'"),
         ):
@@ -204,6 +215,33 @@ class Chains(LimitsCase):
                     entry for entry in self.check(*listed, chains=[checked])["not_run"] if "chain" in entry["check"]
                 ]
                 self.assertIn(reason, skipped[0]["reason"])
+
+
+class GivenTwice(LimitsCase):
+    def test_the_same_size_twice(self):
+        first, second = size("width", 60, "±0.2", place=[1, 2, 3, 4]), size("width", 60, "±0.1", unsure=True)
+        found = self.finding(first, second)
+        self.assertEqual((found["severity"], found["title"], found["where"]), ("minor", "Size given twice", "width"))
+        self.assertEqual((found["sure"], found["place"]), (False, [1, 2, 3, 4]))
+        self.assertIn("60 is given 2 times", found["why"])
+
+    def test_a_reference_or_another_name_is_not_twice(self):
+        width = size("width", 60, "±0.2")
+        for other in (size("width", 60, reference=True), size("depth", 60, "±0.2"), size("", 60, "±0.2")):
+            with self.subTest(other):
+                self.assertEqual(self.check(width, other)["findings"], [])
+        self.assertEqual(self.check(size("", 60, "±0.2"), size("", 60, "±0.2"))["findings"], [])
+
+    def test_two_values_under_one_name_are_asked_about(self):
+        found = self.check(size("width", 60, "±0.2"), size("width", 58, "±0.2"))
+        self.assertEqual(found["findings"], [])
+        self.assertEqual([entry["check"] for entry in found["not_run"]], ["size given twice: width"])
+        self.assertIn("58 and 60", found["not_run"][0]["reason"])
+
+    def test_a_chain_still_adds_up_with_a_size_given_twice(self):
+        sizes, line = self.lengths(30, 52, overall=80, tolerances=["±0.1"] * 3)
+        found = self.check(*sizes, sizes[0], chains=[line])["findings"]
+        self.assertEqual([finding["severity"] for finding in found], ["minor", "serious"])
 
 
 class ShopLimits(LimitsCase):
@@ -282,13 +320,14 @@ class BadInput(LimitsCase):
             "units": '{"dimensions": []}',
             "list of objects": '{"units": "mm", "dimensions": [1]}',
             "nested": "[" * 200_000,
+            "'1e99999999999999999999' is too large": '{"units": "mm", "general_ra": 1e99999999999999999999}',
         }.items():
             with self.subTest(reason):
                 self.assertIn(reason, self.error(self.write(content)))
 
     def test_a_place_that_is_not_one_is_left_out(self):
-        for place in ("here", [1, 2], [1, 2, 3, "4"], {"x": 1}):
-            with self.subTest(place):
+        for place in ("here", [1, 2], [1, 2, 3, "4"], {"x": 1}, [1, 2, 3, 10**400]):
+            with self.subTest(str(place)[:40]):
                 self.assertIsNone(self.finding(size(tolerance="±0.002", place=place))["place"])
 
     def test_long_names_are_cut(self):
