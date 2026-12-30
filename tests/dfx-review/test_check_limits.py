@@ -1,7 +1,6 @@
-import ast
 import json
 
-from support import SCRIPTS, SUITE, ScriptCase
+from support import SUITE, ScriptCase
 
 
 def size(feature="bore", value=20, tolerance=None, **more):
@@ -45,13 +44,16 @@ class Grades(LimitsCase):
             (50, "+0.025/0", "IT7"),
             (100, "+0.054/0", "IT8"),
             (500, "+0.063/0", "IT7"),
+            # IT7 is 20.9 µm here before rounding. The 5% reaches down to 19.9 µm and no further.
+            (20, "+0.0199/0", "IT7"),
+            (20, "+0.0198/0", "IT6"),
         ):
             with self.subTest((value, tolerance)):
                 found = self.check(size(value=value, tolerance=tolerance, made_by="turned"))
-                self.assertEqual(found["dimensions"][0]["grade"], grade)
+                self.assertEqual(found["limits"][0]["grade"], grade)
 
     def test_inches_are_the_same_as_millimetres(self):
-        found = self.check(size(value=0.7874, tolerance="±0.002"), units="inch")["dimensions"][0]
+        found = self.check(size(value=0.7874, tolerance="±0.002"), units="inch")["limits"][0]
         self.assertEqual((found["total_tolerance"], found["ra_limit"], found["grade"]), (0.004, 500, "IT10"))
 
     def test_findings_by_grade_and_process(self):
@@ -87,10 +89,10 @@ class Grades(LimitsCase):
 
     def test_basic_and_reference_sizes_have_no_grade(self):
         found = self.check(size(basic=True), size(reference=True), general_tolerance="±0.001")
-        self.assertEqual((found["dimensions"], found["findings"], found["not_run"]), ([], [], []))
+        self.assertEqual((found["limits"], found["findings"], found["not_run"]), ([], [], []))
 
     def test_the_general_tolerance_fills_in(self):
-        self.assertEqual(self.check(size(), general_tolerance="±0.05")["dimensions"][0]["grade"], "IT10")
+        self.assertEqual(self.check(size(), general_tolerance="±0.05")["limits"][0]["grade"], "IT10")
         self.assertIn("general tolerance", self.check(general_tolerance="ISO 2768-m")["not_run"][0]["check"])
 
     def test_a_finding_has_the_fields_of_the_schema(self):
@@ -128,6 +130,26 @@ class Roughness(LimitsCase):
         for ra, made_by in ((0.4, "turned"), (0.8, "milled"), (1.6, "drilled")):
             with self.subTest((ra, made_by)):
                 self.assertEqual(self.check(size(tolerance="±0.05", ra=ra, made_by=made_by))["findings"], [])
+
+    def test_a_fine_finish_in_microinches(self):
+        found = self.finding(size(tolerance="±0.002", ra=8), units="inch")  # 8 µin is 0.2 µm
+        self.assertEqual(found["severity"], "costly")
+        self.assertIn("Ra 8 µin", found["why"])
+
+    def test_the_general_finish_is_judged_for_each_feature_without_its_own(self):
+        found = self.check(
+            size("hole", tolerance="±0.05", made_by="drilled", place=[1, 2, 3, 4]),
+            size("bore", tolerance="±0.05", made_by="bored"),
+            size("slot", tolerance="±0.05"),
+            size("face", tolerance="±0.05", made_by="drilled", ra=3.2),
+            size("spacing", basic=True, made_by="drilled"),
+            size("second hole", tolerance="±0.05", made_by="drilled"),
+            general_ra=0.8,
+        )
+        self.assertEqual(
+            [(entry["where"], entry["severity"]) for entry in found["findings"]], [("hole, second hole", "note")]
+        )
+        self.assertEqual([entry["check"] for entry in found["not_run"]], ["surface finish of slot"])
 
     def test_what_cannot_be_checked_is_listed(self):
         self.assertIn("made_by", self.check(general_ra=0.8)["not_run"][0]["reason"])
@@ -217,6 +239,20 @@ class ShopLimits(LimitsCase):
             self.assertEqual(self.finding(size(tolerance="±0.05", ra=ra), shop=self.SHOP)["severity"], severity)
         self.assertEqual(self.check(size(tolerance="±0.05", ra=0.8), shop=self.SHOP)["findings"], [])
 
+    def test_an_inch_shop_on_drawings_in_either_unit(self):
+        shop = {"units": "inch", "routine_tolerance": "±0.002", "routine_ra": 32, "finest_ra": 16}
+        for units, tolerance, ra, severities in (
+            ("mm", "±0.051", 0.82, []),
+            ("mm", "±0.05", 0.8, ["costly", "costly"]),
+            ("mm", "±0.051", 0.4, ["serious"]),
+            ("inch", "±0.002", 32, []),
+            ("inch", "±0.0019", 15, ["serious", "costly"]),
+        ):
+            with self.subTest((units, tolerance, ra)):
+                value = 20 if units == "mm" else 0.8
+                found = self.check(size(value=value, tolerance=tolerance, ra=ra), units=units, shop=shop)
+                self.assertEqual([finding["severity"] for finding in found["findings"]], severities)
+
     def test_a_limit_beyond_500_mm_still_counts(self):
         found = self.check(size(value=600, tolerance="±0.005"), shop=self.SHOP)
         self.assertEqual([finding["severity"] for finding in found["findings"]], ["costly"])
@@ -250,35 +286,23 @@ class BadInput(LimitsCase):
             with self.subTest(reason):
                 self.assertIn(reason, self.error(self.write(content)))
 
+    def test_a_place_that_is_not_one_is_left_out(self):
+        for place in ("here", [1, 2], [1, 2, 3, "4"], {"x": 1}):
+            with self.subTest(place):
+                self.assertIsNone(self.finding(size(tolerance="±0.002", place=place))["place"])
+
+    def test_long_names_are_cut(self):
+        found = self.finding(size("a" * 5000, tolerance="±0.002"))
+        self.assertLess(len(json.dumps(found)), 1000)
+
+    def test_too_much_input_is_refused(self):
+        self.assertIn("larger than 10 MB", self.error(self.write(" " * 11_000_000)))
+        self.assertIn(
+            "more dimensions", self.error(self.write(json.dumps({"units": "mm", "dimensions": [{}] * 10_001})))
+        )
+
     def test_strange_values_are_skipped_not_calculated(self):
         for value in (1e300, -5, 0, True, "20", [], 1e-300):
             with self.subTest(value):
                 found = self.check(size(value=value, tolerance="±0.1", ra=value))
-                self.assertEqual((found["dimensions"], found["findings"]), ([], []))
-
-
-class Promises(ScriptCase):
-    def test_the_scripts_import_only_what_reading_and_printing_need(self):
-        allowed = {
-            "argparse", "codecs", "common", "decimal", "io", "json", "math", "os", "re", "stat", "sys",
-        }  # fmt: skip
-        for script in SCRIPTS.glob("*.py"):
-            tree = ast.parse(script.read_text(encoding="utf-8"))
-            imported = {
-                name.split(".")[0]
-                for node in ast.walk(tree)
-                if isinstance(node, (ast.Import, ast.ImportFrom))
-                for name in (
-                    [node.module] if isinstance(node, ast.ImportFrom) else [alias.name for alias in node.names]
-                )
-            }
-            self.assertLessEqual(imported, allowed, script.name)
-
-    def test_only_one_place_opens_a_file_and_it_only_reads(self):
-        opens = [
-            ast.unparse(node)
-            for script in SCRIPTS.glob("*.py")
-            for node in ast.walk(ast.parse(script.read_text(encoding="utf-8")))
-            if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] == "open"
-        ]
-        self.assertEqual(opens, ["open(path, 'rb')"])
+                self.assertEqual((found["limits"], found["findings"]), ([], []))

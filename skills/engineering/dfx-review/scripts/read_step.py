@@ -4,6 +4,7 @@
 
 Output:
     frames    one entry per row of each frame, with the fields that read_dxf.py describes, except:
+        feature     empty because it isn't read. The file does tie each frame to faces of the part
         tolerance   in `unit`
         unit        "mm", "inch", ... or null when the file doesn't say
         id          the number of the row in the file, such as "#112"
@@ -16,8 +17,22 @@ A file that can't be read prints {"error": reason} and exits 1.
 
 import math
 import re
+import sys
 
-from common import InputError, doubt, frame, quote, read_file, run
+sys.dont_write_bytecode = True  # leave no __pycache__ in the skill's folder
+
+from common import (  # noqa: E402
+    MOST_DATUMS,
+    MOST_FRAMES,
+    MOST_RECORDS,
+    InputError,
+    doubt,
+    frame,
+    quote,
+    read_file,
+    run,
+    too_much,
+)
 
 CHARACTERISTICS = {
     "ANGULARITY_TOLERANCE": "angularity",
@@ -67,10 +82,10 @@ class Enum(str):
 
 
 BREAK = re.compile(r"'[^']*'|'|/\*|;")
-ENTITY = re.compile(r"\s*#\s*([0-9]+)\s*=\s*")
+ENTITY = re.compile(r"\s*#\s*([0-9]{1,20})\s*=\s*")
 TOKEN = re.compile(
     r"\s*(?:(?P<text>'[^']*(?:''[^']*)*')"
-    r"|\#(?P<ref>[0-9]+)"
+    r"|\#(?P<ref>[0-9]{1,20})"
     r"|(?P<number>[+-]?[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?)"
     r"|\.(?P<enum>\w+)\."
     r'|"(?P<binary>[0-9A-Fa-f]*)"'
@@ -80,6 +95,8 @@ TOKEN = re.compile(
 )
 FRAME_PART = re.compile(r"TOLERANCE|ZONE", re.IGNORECASE)
 USED_BY_FRAMES = re.compile(r"DATUM|MEASURE|UNIT", re.IGNORECASE)
+LONGEST_PARSED = 10_000_000  # characters of all the entities about frames together
+LONGEST_NAME = 60  # of a unit or a zone, far above any real one
 
 
 def statements(text):
@@ -129,7 +146,12 @@ def parse(text):
             if token != ",":
                 stack[-1].append(None)
         else:
-            make = {"text": lambda text: text[1:-1], "ref": Ref, "number": float, "enum": Enum}.get(group, str)
+            make = {
+                "text": lambda text: text[1:-1],
+                "ref": Ref,
+                "number": float,
+                "enum": lambda text: Enum(text.upper()),
+            }.get(group, str)
             stack[-1].append(make(token))
     if keyword or len(stack) != 1 or len(stack[0]) != 1:
         raise ValueError
@@ -155,7 +177,7 @@ class StepFile:
     """The entities that can say something about tolerances, each parsed the first time it is asked for."""
 
     def __init__(self, text):
-        self._entities, self.frame_parts, self.has_drawn_notes = {}, {}, False
+        self._entities, self.frame_parts, self.has_drawn_notes, self._parsed = {}, {}, False, 0
         source = statements(text)
         if next(source, "").upper() != "ISO-10303-21":
             raise InputError('this is not a STEP file: it does not start with "ISO-10303-21;"')
@@ -167,11 +189,15 @@ class StepFile:
                 break
             has_data = has_data or word.startswith("DATA")
             match = ENTITY.match(line)
+            if line[:1] == "#" and not match:
+                raise InputError(f"the STEP file is damaged: {quote(line)} is not an entity")
             if match and has_data:
                 self.has_drawn_notes = self.has_drawn_notes or "ANNOTATION" in line
                 is_frame_part = FRAME_PART.search(line)
                 if is_frame_part or USED_BY_FRAMES.search(line):
                     self._entities[match.group(1)] = line[match.end() :]
+                    if len(self._entities) > MOST_RECORDS:
+                        raise too_much("data about tolerances and units")
                 if is_frame_part:
                     self.frame_parts[Ref(match.group(1))] = None
         if not ended:
@@ -186,6 +212,9 @@ class StepFile:
         if not isinstance(ref, Ref) or ref not in self._entities:
             return {}
         if isinstance(self._entities[ref], str):
+            self._parsed += len(self._entities[ref])
+            if self._parsed > LONGEST_PARSED:
+                raise too_much("data about tolerances")
             try:
                 self._entities[ref] = parse(self._entities[ref])
             except ValueError:
@@ -201,9 +230,17 @@ class StepFile:
 # ── Frames ─────────────────────────────────────────────────────────────────────
 
 
+# Many frames can point to the same entity, so nothing below goes through a whole shared entity for each frame.
+
+
+def short_name(value):
+    return value.strip().lower() if isinstance(value, str) and len(value) <= LONGEST_NAME else None
+
+
 def measure(step, ref):
     """(value, unit) of a length, each None when it can't be read."""
-    for parameters in step.entity(ref).values():
+    for keyword in ("LENGTH_MEASURE_WITH_UNIT", "MEASURE_WITH_UNIT"):
+        parameters = step.entity(ref).get(keyword, [])
         if len(parameters) == 2 and isinstance(parameters[0], tuple) and isinstance(parameters[1], Ref):
             kind, values = parameters[0]
             if kind.endswith("LENGTH_MEASURE") and len(values) == 1 and isinstance(values[0], float):
@@ -214,23 +251,27 @@ def measure(step, ref):
 
 def unit(step, ref):
     name = step.get(ref, 0, "CONVERSION_BASED_UNIT")
-    if isinstance(name, str):
-        return UNIT_NAMES.get(name.strip().lower())
+    if name is not None:
+        return UNIT_NAMES.get(short_name(name))
     prefix, base = step.get(ref, 0, "SI_UNIT"), step.get(ref, 1, "SI_UNIT")
     return UNITS.get(prefix) if base == "METRE" and (prefix is None or isinstance(prefix, str)) else None
 
 
 def read_modifiers(values, row, where):
     """The material condition among modifiers, and doubt about any that isn't one."""
-    condition = None
-    for value in values if isinstance(values, list) else []:
+    condition, values = None, values if isinstance(values, list) else []
+    if len(values) > MOST_DATUMS:
+        return doubt(row, f"the {where} has {len(values)} modifiers")
+    for value in values:
         name = value[1][0] if isinstance(value, tuple) and len(value[1]) == 1 else value
-        if isinstance(name, Enum) and name.upper() in CONDITIONS and condition is None:
-            condition = CONDITIONS[name.upper()]
-        elif where == "tolerance" and isinstance(name, Enum) and name.upper() in ("FREE_STATE", "TANGENT_PLANE"):
+        if not isinstance(name, Enum):
+            doubt(row, f"a modifier on the {where} isn't understood")
+        elif name in CONDITIONS and condition is None:
+            condition = CONDITIONS[name]
+        elif where == "tolerance" and name in ("FREE_STATE", "TANGENT_PLANE"):
             row["modifiers"].append(name.lower().replace("_", " "))
         else:
-            doubt(row, f"a modifier on the {where} isn't understood: {quote(str(name))}")
+            doubt(row, f"a modifier on the {where} isn't understood: {quote(name)}")
     return condition
 
 
@@ -239,11 +280,13 @@ def read_datum(step, compartment, row):
     base = step.get(compartment, 4, "DATUM_REFERENCE_COMPARTMENT")
     parts = [(base, step.get(compartment, 5, "DATUM_REFERENCE_COMPARTMENT"))]
     if isinstance(base, tuple) and base[0] == "COMMON_DATUM_LIST":
-        kind = "DATUM_REFERENCE_ELEMENT"
-        parts = [(step.get(ref, 4, kind), step.get(ref, 5, kind)) for ref in references(base)]
+        kind, elements = "DATUM_REFERENCE_ELEMENT", base[1][0] if len(base[1]) == 1 else None
+        if not isinstance(elements, list) or len(elements) > MOST_DATUMS:
+            return doubt(row, "a common datum isn't understood")
+        parts = [(step.get(ref, 4, kind), step.get(ref, 5, kind)) for ref in elements]
     letters = [step.get(ref, -1, "DATUM") for ref, _ in parts]
     if not letters or not all(isinstance(letter, str) and re.fullmatch("[A-Z]{1,2}", letter) for letter in letters):
-        return doubt(row, f"a datum reference isn't understood: #{compartment}")
+        return doubt(row, "a datum reference isn't understood")
     row["datums"].append("-".join(letters))
     for letter, (_, modifiers) in zip(letters, parts):
         condition = read_modifiers(modifiers, row, f"datum {letter}")
@@ -251,26 +294,21 @@ def read_datum(step, compartment, row):
             row["datum_modifiers"][letter] = condition
 
 
-def read_zone(step, zones, row):
-    """Whether the zone is round. A file states only a zone that isn't the usual one for its characteristic."""
-    row["diameter_zone"] = False
-    for zone in zones:
-        entity = step.entity(zone)
-        form = next((ref for ref in references(list(entity.values())) if step.get(ref, 0, "TOLERANCE_ZONE_FORM")), None)
-        name = step.get(form, 0, "TOLERANCE_ZONE_FORM")
-        kinds = [keyword for keyword in entity if IS_ZONE.fullmatch(keyword) and keyword != "TOLERANCE_ZONE"]
-        if kinds or not isinstance(name, str) or name.lower() not in ROUND_ZONES | SPHERES | OTHER_ZONES:
-            row["diameter_zone"] = None
-            doubt(row, f"the shape of the tolerance zone isn't understood: {quote(', '.join(kinds) or str(name))}")
-        elif name.lower() not in OTHER_ZONES:
-            row["diameter_zone"] = True
-            if name.lower() in SPHERES:
-                row["modifiers"].append("spherical")
+def read_shape(step, entity, named):
+    """(diameter or None, sphere, reason for doubt) of a tolerance zone, from the entities it names."""
+    form = next((ref for ref in named if "TOLERANCE_ZONE_FORM" in step.entity(ref)), None)
+    name = step.get(form, 0, "TOLERANCE_ZONE_FORM")
+    other = next((keyword for keyword in entity if IS_ZONE.fullmatch(keyword) and keyword != "TOLERANCE_ZONE"), None)
+    if other or short_name(name) not in ROUND_ZONES | SPHERES | OTHER_ZONES:
+        what = other or (name if isinstance(name, str) else "no name")
+        return None, False, f"the shape of the tolerance zone isn't understood: {quote(what)}"
+    return short_name(name) not in OTHER_ZONES, short_name(name) in SPHERES, None
 
 
-def read_row(step, number, zones, callout, position):
+def read_row(step, number, callout, position):
     entity, row = step.entity(number), frame(callout, position)
     row["id"], row["unit"] = f"#{number}", None
+    row["diameter_zone"] = False  # a file states only a zone that isn't the usual one for its characteristic
     kinds = [keyword for keyword in entity if keyword in CHARACTERISTICS]
     if len(kinds) == 1:
         row["characteristic"] = CHARACTERISTICS[kinds[0]]
@@ -278,7 +316,7 @@ def read_row(step, number, zones, callout, position):
         doubt(row, "the file doesn't name one known characteristic")
     for keyword in entity:
         if keyword not in CHARACTERISTICS and keyword not in (BASE, WITH_DATUMS, WITH_MODIFIERS):
-            doubt(row, f"the frame says more than these fields hold: {keyword}")
+            doubt(row, f"the frame says more than these fields hold: {quote(keyword)}")
 
     # One keyword carries every parameter; several share them out.
     if len(entity) == 1:
@@ -294,13 +332,13 @@ def read_row(step, number, zones, callout, position):
     elif row["unit"] is None:
         doubt(row, "the unit of the tolerance isn't known")
     row["material_condition"] = read_modifiers(modifiers[0] if modifiers else [], row, "tolerance")
-    read_zone(step, zones, row)
     if systems:
-        found = references(systems)
-        compartments = step.get(found[0], 4, "DATUM_SYSTEM") if len(found) == 1 else None
-        if not isinstance(compartments, list) or not compartments:
+        found = systems[0] if isinstance(systems[0], list) and len(systems[0]) == 1 else [None]
+        compartments = step.get(found[0], 4, "DATUM_SYSTEM")
+        if not isinstance(compartments, list) or not 0 < len(compartments) <= MOST_DATUMS:
             doubt(row, "the datum references aren't understood")
-        for compartment in references(compartments or []):
+            compartments = []
+        for compartment in compartments:
             read_datum(step, compartment, row)
     return row
 
@@ -336,21 +374,34 @@ def read(path):
         for ref, entity in step.frame_parts.items()
         if any(keyword in CHARACTERISTICS or IS_TOLERANCE.fullmatch(keyword) for keyword in entity)
     }
-    projected = {}  # the words for each projected zone
+    if len(zones) > MOST_FRAMES:
+        raise too_much("tolerance frames")
+    shapes, projected = {}, {}  # of each zone: what read_shape found, and the words for its height
     for ref, entity in step.frame_parts.items():
         if "PROJECTED_ZONE_DEFINITION" in entity:
             height, unit_name = measure(step, step.get(ref, -1, "PROJECTED_ZONE_DEFINITION"))
             for zone in references(entity["PROJECTED_ZONE_DEFINITION"][:1]):
                 projected[zone] = "projected" if None in (height, unit_name) else f"projected {height:g} {unit_name}"
         elif any(IS_ZONE.fullmatch(keyword) for keyword in entity):
-            for tolerance in references(list(entity.values())):
-                if tolerance in zones:
-                    zones[tolerance].append(ref)
+            named = references(list(entity.values()))
+            shapes[ref] = read_shape(step, entity, named)
+            for tolerance in set(named) & zones.keys():
+                zones[tolerance].append(ref)
 
     frames = []
     for ref, callout, position in read_rows(step, zones):
-        row = read_row(step, ref, zones[ref], callout, position)
-        row["modifiers"] += [projected[zone] for zone in zones[ref] if zone in projected]
+        row = read_row(step, ref, callout, position)
+        if len(zones[ref]) > 1:
+            row["diameter_zone"] = None
+            doubt(row, f"it has {len(zones[ref])} tolerance zones")
+        for zone in zones[ref][:1]:
+            row["diameter_zone"], sphere, reason = shapes[zone]
+            if sphere:
+                row["modifiers"].append("spherical")
+            if zone in projected:
+                row["modifiers"].append(projected[zone])
+            if reason:
+                doubt(row, reason)
         frames.append(row)
     warnings = []
     if not frames:

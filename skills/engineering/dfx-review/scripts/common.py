@@ -11,7 +11,12 @@ import stat
 import sys
 from decimal import Decimal
 
-LARGEST_FILE = 200 * 1024 * 1024  # bytes
+# Limits that no drawing of a machined part reaches. They keep a file made to exhaust the computer from doing so.
+LARGEST_FILE = 100 * 1024 * 1024  # bytes
+MOST_RECORDS = 1_000_000  # kept from one file
+MOST_FRAMES = 10_000
+MOST_DATUMS = 6  # in one frame, and in one common datum
+MOST_REASONS = 5  # for one frame
 
 # A number as drawings write it: 0.05, .05 or 0,05. The limits keep a long run of digits from slowing the search.
 NUMBER = r"(?:[0-9]{1,9}(?:[.,][0-9]{1,9})?|[.,][0-9]{1,9})"
@@ -37,23 +42,26 @@ def run(work, description, options=()):
         result = work(arguments.file, *(getattr(arguments, option) for option in options))
         output, status = json.dumps(result, default=float, allow_nan=False), 0
     except InputError as error:
-        output, status = json.dumps({"error": str(error)}), 1
+        output, status = json.dumps({"error": str(error)[:500]}), 1
     except (MemoryError, RecursionError):
         output, status = json.dumps({"error": "the file is too large or too deeply nested to read"}), 1
     except Exception as error:  # a fault in the script still has to reach the caller as JSON
-        output, status = json.dumps({"error": f"the script failed on this file: {type(error).__name__}: {error}"}), 1
+        output, status = (
+            json.dumps({"error": f"the script failed on this file: {type(error).__name__}: {error}"[:500]}),
+            1,
+        )
     print(output)
     sys.exit(status)
 
 
-def read_file(path):
-    """The bytes of an ordinary file, up to LARGEST_FILE."""
+def read_file(path, largest=LARGEST_FILE):
+    """The bytes of an ordinary file, up to `largest`."""
     try:
         found = os.stat(path)
         if not stat.S_ISREG(found.st_mode):
             raise InputError(f"cannot read {path}: it is not a file")
-        if found.st_size > LARGEST_FILE:
-            raise InputError(f"cannot read {path}: it is larger than {LARGEST_FILE // 1024**2} MB")
+        if found.st_size > largest:
+            raise InputError(f"cannot read {path}: it is larger than {largest // 1024**2} MB")
         with open(path, "rb") as file:
             return file.read()
     except (OSError, ValueError) as error:
@@ -86,11 +94,19 @@ def frame(callout, row):
     }
 
 
+def too_much(what):
+    return InputError(f"the file holds more {what} than any drawing of a part, so it wasn't read")
+
+
 def doubt(frame, reason):
-    """Marks a frame unsure, and says why."""
+    """Marks a frame unsure, and says why. After a few reasons, more of them tell nobody anything."""
     frame["unsure"] = True
-    frame["why"].append(reason)
+    if len(frame["why"]) < MOST_REASONS:
+        frame["why"].append(reason)
+    elif len(frame["why"]) == MOST_REASONS:
+        frame["why"].append("there is more that can't be read")
 
 
 def quote(text):
+    """Text from the file, short and in quotes, so that it can't pass for the script's own words."""
     return repr(text if len(text) <= 40 else text[:40] + "...")

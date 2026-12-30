@@ -27,8 +27,24 @@ import codecs
 import io
 import math
 import re
+import sys
 
-from common import NUMBER, InputError, decimal, doubt, frame, quote, read_file, run
+sys.dont_write_bytecode = True  # leave no __pycache__ in the skill's folder
+
+from common import (  # noqa: E402
+    MOST_DATUMS,
+    MOST_FRAMES,
+    MOST_RECORDS,
+    NUMBER,
+    InputError,
+    decimal,
+    doubt,
+    frame,
+    quote,
+    read_file,
+    run,
+    too_much,
+)
 
 # The letters that AutoCAD's symbol font, and the fonts that copy it, draw as symbols.
 FONTS = {"gdt", "amgdt", "amgdtans", "aigdt"}
@@ -59,9 +75,14 @@ TEXT = re.compile(
 )
 CODE = {"c": "⌀", "d": "°", "p": "±", "v": "\v", "%": "%"}
 MARK = rf"(?:[ⓂⓁⓈⒻⓉ]|Ⓟ(?:\s*{NUMBER})?)"
-TOLERANCE = re.compile(rf"(?P<zone>S?⌀)?\s*(?P<value>{NUMBER})(?P<marks>(?:\s*{MARK})*)")
+TOLERANCE = re.compile(rf"(?P<zone>S?⌀)?\s*(?P<value>{NUMBER})(?P<marks>(?:\s*{MARK}){{0,6}})")
 LETTER = r"[A-Z]{1,2}(?:\s*[ⓂⓁⓈ])?"
-DATUM = re.compile(rf"{LETTER}(?:\s*-\s*{LETTER})*")
+DATUM = re.compile(rf"{LETTER}(?:\s*-\s*{LETTER}){{0,{MOST_DATUMS - 1}}}")
+
+LONGEST_FRAME = 1000  # characters, formatting included
+# What a text must hold to be a loose symbol, unless its style has a symbol font.
+MAYBE_SYMBOL = re.compile(rf"gdt|\\U\+|[{''.join([*CHARACTERISTICS, *SAME])}]", re.IGNORECASE)
+CODES_READ = {1, 2, 3, 4, 7, 10, 20, 304, 1000}
 
 
 # ── DXF text ───────────────────────────────────────────────────────────────────
@@ -94,7 +115,7 @@ def records(data):
     needed = {"TOLERANCE", "TEXT", "MTEXT", "ATTRIB", "MULTILEADER", "STYLE", "INSERT", "DIMENSION", "ACAD_TABLE"}
     source = lines(data)
     section = block = name = None
-    values, started, ended, number = {}, False, False, 0
+    values, started, ended, number, kept = {}, False, False, 0, 0
     for code in source:
         value = next(source, "")
         number += 2
@@ -110,8 +131,11 @@ def records(data):
             raise InputError("this is not a DXF file")
         started = True
         if code != 0:
-            if name in needed or name in ("SECTION", "BLOCK"):
+            if code in CODES_READ and (name in needed or name in ("SECTION", "BLOCK")):
                 values.setdefault(code, []).append(value)
+                kept += 1
+                if kept > MOST_RECORDS:
+                    raise too_much("texts and blocks")
             continue
         if name == "SECTION":
             section = values.get(2, [""])[0].strip()
@@ -206,7 +230,11 @@ def read_row(text, callout, position):
     if not row["characteristic"]:
         doubt(row, f"the characteristic symbol isn't known: {quote(first)}")
     read_tolerance(row, others[0] if others else "")
-    for cell in filter(None, others[1:]):
+    cells = list(filter(None, others[1:]))
+    if len(cells) > MOST_DATUMS:
+        doubt(row, f"it has {len(cells)} compartments after the tolerance")
+        cells = []
+    for cell in cells:
         if not DATUM.fullmatch(cell):
             doubt(row, f"a compartment isn't a datum: {quote(cell)}")
             continue
@@ -220,7 +248,11 @@ def read_row(text, callout, position):
 
 def read_frame(text, callout):
     """(rows, datum letter) of one TOLERANCE object. AutoCAD puts the letter of a datum it marks on a line below."""
-    rows, letter = [], None
+    rows, letter, with_height = [], None, set()
+    if len(text) > LONGEST_FRAME:
+        row = frame(callout, 1)
+        doubt(row, f"its text is too long for a tolerance frame: {quote(text)}")
+        return [row], None
     for line in filter(None, (line.strip(" ") for line in plain(text).split("\n"))):
         height = re.fullmatch(rf"({NUMBER})\s*Ⓟ", line)
         if "\v" in line or not (height or re.fullmatch(r"-?[A-Z]{1,2}-?", line)):
@@ -228,8 +260,13 @@ def read_frame(text, callout):
         elif not height:
             letter = line.strip("-")
         elif rows:
-            others = [mark for mark in rows[-1]["modifiers"] if mark != "projected"]
-            rows[-1]["modifiers"] = others + [f"projected {height[1].replace(',', '.')}"]
+            others = [mark for mark in rows[-1]["modifiers"] if not mark.startswith("projected")]
+            if len(rows) in with_height or any(mark.startswith("projected ") for mark in rows[-1]["modifiers"]):
+                doubt(rows[-1], "it has more than one height for the projected zone")
+                rows[-1]["modifiers"] = [*others, "projected"]
+            else:
+                rows[-1]["modifiers"] = [*others, f"projected {height[1].replace(',', '.')}"]
+            with_height.add(len(rows))
     if not rows and not letter:
         rows = [read_row("", callout, 1)]
     return rows, letter
@@ -266,6 +303,10 @@ def is_loose_symbol(text, font):
 
     A diameter, depth or counterbore symbol doesn't count: hole notes use those.
     """
+    if not font and not MAYBE_SYMBOL.search(text):
+        return False
+    if len(text) > LONGEST_FRAME:
+        return True  # a warning too many costs less than taking a very long text apart
     text = plain(text, font)
     fonts = re.findall(r"<([^<>:]{1,200}):", text)
     return any(character in CHARACTERISTICS for character in text) or any(map(is_strange_font, fonts))
@@ -288,6 +329,8 @@ def read(path):
             inserts.append((block, values.get(2, [""])[0].strip().upper()))
         elif name == "TOLERANCE":
             frames.append((block, values))
+            if len(frames) > MOST_FRAMES:
+                raise too_much("tolerance frames")
         else:
             codes = {"MTEXT": (3, 1), "MULTILEADER": (304,)}.get(name, (1,))
             text = "".join(value for code in codes for value in values.get(code, []))
@@ -307,16 +350,18 @@ def read(path):
         elif letter:
             letters.append(letter)
         rows += found
+        if len(rows) > MOST_FRAMES:
+            raise too_much("tolerance frames")
 
     warnings = []
-    loose = sum(
+    loose = any(
         is_loose_symbol(text, fonts.get(style))
         for block, style, text in texts
         if block is None or is_layout(block) or block in shown
     )
     if loose:
         warnings.append(
-            f"{loose} text(s) hold GD&T symbols outside any frame object. "
+            "The drawing has GD&T symbols in loose texts, outside any frame object. "
             "Read those frames from the picture of the drawing, and mark each one unsure."
         )
     if letters:

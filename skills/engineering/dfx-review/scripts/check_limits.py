@@ -10,7 +10,7 @@ Input, the review's JSON. Only `units` and `dimensions` are needed:
         made_by        turned, bored, reamed, milled, drilled or ground
                        Leave angles out: every value is read as a length.
     general_tolerance  for sizes without their own, such as "±0.2"
-    general_ra         for features without their own
+    general_ra         for features without their own, except basic and reference sizes
     chains             [{name, parts, overall}]: `feature` names of sizes along one line that
                        should add up to the overall size
 
@@ -22,7 +22,7 @@ Shop limits, each optional, and each one wins over the generic limit:
     finest_ra          reached at extra cost
 
 Output:
-    dimensions  [{feature, total_tolerance, grade, ra_limit}]. `grade` is the coarsest grade the
+    limits      [{feature, total_tolerance, grade, ra_limit}], one per size. `grade` is the coarsest grade the
                 tolerance is good for, such as "IT10", or "tighter than IT5". `ra_limit` is one
                 eighth of the total tolerance.
     findings    in the review's schema: title, severity, rule, where, why, fix, sure, place
@@ -40,9 +40,12 @@ Input that can't be used prints {"error": reason} and exits 1.
 import json
 import math
 import re
+import sys
 from decimal import Decimal
 
-from common import NUMBER, InputError, decimal, quote, read_file, run
+sys.dont_write_bytecode = True  # leave no __pycache__ in the skill's folder
+
+from common import MOST_FRAMES, NUMBER, InputError, decimal, quote, read_file, run, too_much  # noqa: E402
 
 STEPS = [1, 3, 6, 10, 18, 30, 50, 80, 120, 180, 250, 315, 400, 500]  # mm, ends of the size ranges
 GRADES = {
@@ -52,10 +55,13 @@ MM = {"mm": Decimal(1), "inch": Decimal("25.4")}
 RA = {"mm": ("µm", Decimal(1000)), "inch": ("µin", Decimal(1_000_000))}  # and how many make one mm or inch
 PROCESSES = ("turned", "bored", "reamed", "milled", "drilled", "ground")
 LARGEST = 100_000
+LARGEST_INPUT = 10 * 1024 * 1024  # bytes
+LONGEST_NAME = 100
 
 PLUS_MINUS = re.compile(rf"(?:±|\+/-)\s?({NUMBER})")
 UPPER_LOWER = re.compile(rf"([+-]?)({NUMBER})\s?[/ ]\s?([+-]?)({NUMBER})")
 
+NEEDS_PROCESS = f'it depends on the process: give "made_by" as one of {", ".join(PROCESSES)}'
 OTHER_SHOPS = "Other shops may charge more."
 
 
@@ -67,7 +73,7 @@ def load(path):
         raise ValueError(f"{name} is not a number")
 
     try:
-        text = read_file(path).decode("utf-8-sig")
+        text = read_file(path, LARGEST_INPUT).decode("utf-8-sig")
         found = json.loads(text, parse_float=Decimal, parse_int=Decimal, parse_constant=refuse)
     except ValueError as error:
         raise InputError(f"{path} is not valid JSON: {error}") from None
@@ -86,12 +92,25 @@ def entries(data, key, path):
     found = data.get(key) or []
     if not isinstance(found, list) or not all(isinstance(entry, dict) for entry in found):
         raise InputError(f'"{key}" in {path} should be a list of objects')
+    if len(found) > MOST_FRAMES:
+        raise too_much(key)
     return found
 
 
 def positive(value):
     """A number above zero and of a sensible size, or None."""
     return value if isinstance(value, Decimal) and Decimal("1e-9") < value < LARGEST else None
+
+
+def name_of(value, otherwise):
+    return str(value or otherwise)[:LONGEST_NAME]
+
+
+def place_of(size):
+    """The place given for a size, when it is one: [x, y, x, y]."""
+    place = size.get("place")
+    is_place = isinstance(place, list) and len(place) == 4 and all(isinstance(number, Decimal) for number in place)
+    return place if is_place else None
 
 
 def total_tolerance(text):
@@ -119,7 +138,7 @@ class Shop:
         data = load(path) if path else {}
         self.name = None
         if path:
-            self.name = str(data.get("shop") or "the shop")
+            self.name = name_of(data.get("shop"), "the shop")
         self.tolerance = self._pair(data, path, ("routine_tolerance", "tightest_tolerance"), total_tolerance, MM)
         in_um = {"mm": Decimal(1), "inch": Decimal("0.0254")}
         self.ra = self._pair(data, path, ("routine_ra", "finest_ra"), positive, in_um)
@@ -207,10 +226,10 @@ class Review:
     def __init__(self, data, path, shop):
         self.units, self.shop = units_of(data, path), shop
         self.data, self.path = data, path
-        self.dimensions, self.findings, self.not_run = [], [], []
+        self.limits, self.findings, self.not_run = [], [], []
         self.sizes, self.named = entries(data, "dimensions", path), {}
         for size in self.sizes:
-            self.named.setdefault(str(size.get("feature")), []).append(size)
+            self.named.setdefault(name_of(size.get("feature"), ""), []).append(size)
         self.general = None
         if data.get("general_tolerance") is not None:
             self.general = total_tolerance(data["general_tolerance"])
@@ -230,7 +249,7 @@ class Review:
                 "why": why,
                 "fix": fix,
                 "sure": not any(size.get("unsure") for size in sizes),
-                "place": sizes[0].get("place") if sizes else None,
+                "place": place_of(sizes[0]),
             }
         )
 
@@ -239,47 +258,52 @@ class Review:
         return self.general if own is None else total_tolerance(own)
 
     def run(self):
+        general = []  # the features that the general roughness is for
         for number, size in enumerate(self.sizes, 1):
-            name = str(size.get("feature") or f"dimension {number}")
-            self.check_finish(size, name)
-            if not (size.get("basic") or size.get("reference")):
+            name = name_of(size.get("feature"), f"dimension {number}")
+            has_limits = not (size.get("basic") or size.get("reference"))
+            if size.get("ra") is not None:
+                self.check_finish(size["ra"], [(name, size)])
+            elif has_limits:
+                general.append((name, size))
+            if has_limits:
                 self.check_size(size, name)
         if self.data.get("general_ra") is not None:
-            self.check_finish({"ra": self.data["general_ra"]}, "general finish")
+            self.check_finish(self.data["general_ra"], general or [("general finish", {})])
         for number, chain in enumerate(entries(self.data, "chains", self.path), 1):
-            self.check_chain(chain, str(chain.get("name") or f"chain {number}"))
+            self.check_chain(chain, name_of(chain.get("name"), f"chain {number}"))
         return {
-            "dimensions": self.dimensions,
+            "limits": self.limits,
             "findings": self.findings,
             "not_run": self.not_run,
             "shop": self.shop.name,
         }
 
-    def process_of(self, size, check):
-        """How the feature is made. False, with a reason, when that isn't one of the processes the limits know."""
-        made_by = size.get("made_by")
-        if made_by in PROCESSES:
-            return made_by
-        self.skip(check, f'it depends on the process: give "made_by" as one of {", ".join(PROCESSES)}')
-        return False
-
-    def check_finish(self, size, name):
-        """Is the surface finer than the process normally reaches?"""
-        if size.get("ra") is None:
-            return
-        ra, check = positive(size["ra"]), f"surface finish of {name}"
-        if ra is None:
-            return self.skip(check, f"the roughness {quote(str(size['ra']))} isn't a plain number")
-        in_um = ra if self.units == "mm" else ra * Decimal("0.0254")
+    def check_finish(self, ra, features):
+        """Is the surface finer than the process normally reaches? Features with the same answer share a finding."""
+        names = ", ".join(name for name, _ in features)
+        asked = positive(ra)
+        if asked is None:
+            return self.skip(f"surface finish of {names}", f"the roughness {quote(str(ra))} isn't a plain number")
+        in_um = asked if self.units == "mm" else asked * Decimal("0.0254")
         depends = Decimal("0.4") <= in_um < Decimal("1.6") and not shop_decides(in_um, self.shop.ra)
-        if depends and not self.process_of(size, check):
-            return
-        found = judge_with_shop(in_um, self.shop.ra, self.shop.name, judge_roughness(in_um, size.get("made_by")))
-        if found:
-            severity, reason = found
-            why = f"Ra {show(ra)} {RA[self.units][0]} is asked for. {reason}"
+        answers = {}
+        for name, size in features:
+            made_by = size.get("made_by")
+            if depends and made_by not in PROCESSES:
+                answer = (None, NEEDS_PROCESS)
+            else:
+                answer = judge_with_shop(in_um, self.shop.ra, self.shop.name, judge_roughness(in_um, made_by))
+            answers.setdefault(answer, []).append((name, size))
+        answers.pop(None, None)
+        for (severity, reason), found in answers.items():
+            names, sizes = ", ".join(name for name, _ in found), [size for _, size in found]
+            if severity is None:
+                self.skip(f"surface finish of {names}", reason)
+                continue
+            why = f"Ra {show(asked)} {RA[self.units][0]} is asked for. {reason}"
             fix = "Ask for a rougher finish, or confirm that this one is intended."
-            self.find(severity, "Very smooth surface", "Machining rule 3", name, why, fix, [size])
+            self.find(severity, "Very smooth surface", "Machining rule 3", names, why, fix, sizes)
 
     def check_size(self, size, name):
         value, tolerance, check = positive(size.get("value")), self.tolerance_of(size), f"tolerance of {name}"
@@ -292,7 +316,7 @@ class Review:
         ra_unit, ra_factor = RA[self.units]
         ra_limit = tolerance / 8 * ra_factor
         entry = {"feature": name, "total_tolerance": float(tolerance), "grade": None, "ra_limit": float(ra_limit)}
-        self.dimensions.append(entry)
+        self.limits.append(entry)
 
         ra = positive(size.get("ra") if size.get("ra") is not None else self.data.get("general_ra"))
         if ra is not None and ra > ra_limit:
@@ -312,8 +336,8 @@ class Review:
             grade = grade_of(size_mm, tolerance_mm)
             label = entry["grade"] = f"IT{grade}" if grade else "tighter than IT5"
             depends = grade is not None and 7 <= grade <= 9 and not shop_decides(tolerance_mm, self.shop.tolerance)
-            if depends and not self.process_of(size, check):
-                return
+            if depends and size.get("made_by") not in PROCESSES:
+                return self.skip(check, NEEDS_PROCESS)
             generic = judge_grade(grade, size.get("made_by"))
         found = judge_with_shop(tolerance_mm, self.shop.tolerance, self.shop.name, generic)
         if found:
@@ -330,7 +354,7 @@ class Review:
         if not isinstance(parts, list) or len(parts) < 2:
             return self.skip(check, '"parts" should list at least two sizes')
         for wanted in [*parts, chain.get("overall")]:
-            found = self.named.get(str(wanted), []) if wanted else []
+            found = self.named.get(name_of(wanted, ""), []) if wanted else []
             if len(found) != 1:
                 return self.skip(check, f"{len(found) or 'no'} dimensions are called {quote(str(wanted))}")
             if positive(found[0].get("value")) is None:
