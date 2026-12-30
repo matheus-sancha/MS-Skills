@@ -475,6 +475,18 @@ class Outline(DxfCase):
                 self.assertLess(len(json.dumps(found)), 350_000)
                 self.assertIn(f"more {what} than the {len(found[what])} listed", found["warnings"][-1])
 
+    def test_a_block_that_is_not_shown_takes_no_room_in_the_lists(self):
+        spare = block("SPARE", *[self.LINE, dimension((1, "9"))] * 5001)
+        found = self.read_text(dxf([self.LINE, dimension((1, "20 %%p0.1")), frame(FLATNESS)], blocks=spare))
+        self.assertEqual([size["text"] for size in found["dimensions"]], ["20 ±0.1"])
+        self.assertEqual([shape["line"] for shape in found["shapes"]], [[0, 0, 5, 1]])
+        self.assertEqual(found["warnings"], [])
+
+    def test_a_cut_is_said_also_when_what_is_left_cannot_be_read(self):
+        found = self.read_text(dxf([record("LINE")] * 5001 + [self.LINE]))
+        self.assertEqual(found["shapes"], [])
+        self.assertIn("more shapes than the 0 listed", " ".join(found["warnings"]))
+
 
 class BadFiles(DxfCase):
     def test_each_cause_is_named(self):
@@ -511,13 +523,17 @@ class BadFiles(DxfCase):
                 found = self.read_text(dxf([frame(text), record("MTEXT", (1, text))]))
                 self.assertTrue(all(row["unsure"] for row in found["frames"]))
 
-    @unittest.skipIf(sys.platform == "win32", "Windows can't limit the memory of a process this way")
+    @unittest.skipUnless(sys.platform == "linux", "only Linux limits the memory of a process this way for certain")
     def test_a_small_file_does_not_take_much_memory(self):
         """Each of these once asked for gigabytes. The limit is on what Python itself takes, starting included."""
         long_font = [record("STYLE", (2, "S"), (3, "gdt" * 30_000))]
         texts = [record("MTEXT", (1, "a" * 4000))] * 500
+        # Each short text in an unknown font grows to 4,000 characters, of 4 bytes each because of the font's name.
+        style = record("STYLE", (2, "S"), (3, "gdt" + "\U0001f600" * 37))
+        growing = [record("TEXT", (1, "a" * 90), (7, "S"))] * 55_000
         cases = {
             "one block for many dimensions": dxf([dimension((2, "*D1"))] * 5000, blocks=block("*D1", *texts)),
+            "texts that grow": dxf([dimension((2, "*D1"))], blocks=block("*D1", *growing), styles=[style]),
             "a long font name": dxf([record("TEXT", (1, "a" * 200_000), (7, "S"))], styles=long_font),
             "a long text of a dimension": dxf([dimension((1, "\\Fgdt" + "x" * 190 + ";" + "a" * 5_000_000))]),
         }
@@ -530,6 +546,10 @@ class BadFiles(DxfCase):
                 command = [sys.executable, "-c", limited, SCRIPTS, SCRIPTS / self.script, self.write(content)]
                 result = subprocess.run([*map(str, command)], capture_output=True, text=True, timeout=SECONDS)
                 self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout[:500])
+                found = json.loads(result.stdout)
+                self.assertGreater(len(found["dimensions"] or found["texts"]), 0)
+                self.assertTrue(all(len(size["text"]) == 4003 for size in found["dimensions"]))
+                self.assertIn("too long to list whole", " ".join(found["warnings"]))
 
     def test_only_one_height_of_a_projected_zone_is_believed(self):
         self.assertEqual(self.one("⌖%%v0.1Ⓟ%%vA^J1Ⓟ^J2Ⓟ^J3Ⓟ")["modifiers"], ["projected"])

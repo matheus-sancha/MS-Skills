@@ -268,14 +268,25 @@ class GivenTwice(LimitsCase):
         self.assertIn("58 and 60", found["not_run"][0]["reason"])
 
     def test_two_tolerances_for_one_size_contradict(self):
-        for first, second in (("±0.2", "±0.05"), ("+0.1/0", "0/-0.1"), ("H7", "H8"), ("±0.1", "59.8 to 60.2")):
+        for first, second in (("±0.2", "±0.05"), ("+0.1/0", "0/-0.1"), ("±0.1", "59.8 to 60.2")):
             with self.subTest((first, second)):
                 found = self.check(size("width", 60, first), size("width", 60, second), size("width", 60))["findings"]
                 self.assertEqual([entry["severity"] for entry in found], ["serious"])
                 self.assertIn(f"{first!r}, {second!r}", found[0]["why"])
-        for first, second in (("±0.2", "+/-0.20"), ("±0.2", "59.8 to 60.2"), ("±0.2", None), ("H7", "H7 ")):
+        for first, second in (("±0.2", "+/-0.20"), ("±0.2", "59.8 to 60.2"), ("±0.2", None), ("H7", "H 7")):
             with self.subTest((first, second)):
                 self.assertEqual(self.finding(size("width", 60, first), size("width", 60, second))["severity"], "minor")
+
+    def test_a_code_next_to_another_tolerance_is_a_question(self):
+        for first, second in (("H7", "+0.03/0"), ("H7", "H8"), ("H7/g6", "±0.2")):
+            with self.subTest((first, second)):
+                found = self.check(size("width", 60, first), size("width", 60, second, made_by="bored"))
+                self.assertEqual(found["findings"], [])
+                asked = [entry["reason"] for entry in found["not_run"] if entry["check"] == "size given twice: width"]
+                self.assertEqual(len(asked), 1)
+                self.assertIn(f"{first!r}, {second!r}", asked[0])
+        found = self.check(*[size("width", 60, tolerance) for tolerance in ("H7", "±0.2", "±0.3")])["findings"]
+        self.assertEqual([entry["severity"] for entry in found], ["serious"])
 
     def test_a_chain_still_adds_up_with_a_size_given_twice(self):
         sizes, line = self.lengths(30, 52, overall=80, tolerances=["±0.1"] * 3)

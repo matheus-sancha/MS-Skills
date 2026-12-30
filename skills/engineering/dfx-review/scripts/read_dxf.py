@@ -509,11 +509,22 @@ class Drawing:
             if name == "DIMENSION":
                 self.dimensions.append((block, values))
 
-    def finish(self):
+    def find_blocks(self):
         uses = [(outer, inner) for outer, inner, *_ in self.inserts]
         self.shown = used_blocks(uses)
         # A dimension draws its own block, with its text and arrows. Those aren't notes or lines of a view.
         self.in_views = used_blocks([(outer, inner) for outer, inner in uses if not is_dimension(inner)])
+
+    def keep_shapes(self, found):
+        """Fills the list of shapes again, only with those of blocks that the drawing shows."""
+        self.shapes = []
+        for section, block, name, values in found:
+            if name in SHAPES and self.is_in_view(block and block.upper()):
+                self.add(section, block and block.upper(), name, values)
+                if len(self.shapes) > MOST_LISTED:
+                    break
+
+    def finish(self):
         rows, letters = self.read_frames()
         dimensions, texts, loose = self.read_texts()
         shapes = self.read_shapes()
@@ -531,7 +542,7 @@ class Drawing:
                 "No tolerance frames were found. Frames drawn as plain lines can only be seen in a PDF of the drawing."
             )
         for what, found in (("dimensions", dimensions), ("texts", texts), ("shapes", shapes)):
-            if cut(found):
+            if cut(found) or (what == "shapes" and len(self.shapes) > MOST_LISTED):
                 warnings.append(f"The drawing has more {what} than the {len(found)} listed here.")
         if names := self.names_left_out():
             warnings.append(f"Drawn, but not listed here: {names}.")
@@ -594,27 +605,25 @@ class Drawing:
             loose = loose or is_loose_symbol(decoded)
             too_long += len(text) > LONGEST_DECODED or len(decoded) > LONGEST_TEXT
             text = shorten(decoded.replace("\v", " | ").strip())
-            by_block.setdefault(block, []).append(text)
+            so_far = by_block.setdefault(block, "")
             if is_dimension(block):
+                if len(so_far) <= LONGEST_TEXT:  # more than that is never printed
+                    by_block[block] = f"{so_far} {text}".strip()
                 continue
             if text and self.is_in_view(block) and len(texts) <= MOST_LISTED:
                 at = pair(values, 12 if name == "MULTILEADER" else 10)
                 texts.append(self.drawn({"text": text, "at": at}, block, values))
-        if too_long:
-            self.warnings.append(f"{too_long} texts are too long to list whole. Read them in a PDF of the drawing.")
         for outer, inner, name, _ in self.inserts:
             if name == "ACAD_TABLE" and inner not in by_block:
                 self.left_out[(outer, name)] = self.left_out.get((outer, name), 0) + 1
-        by_block = {name: shorten(" ".join(found)) for name, found in by_block.items() if is_dimension(name)}
         dimensions = []
-        for block, values in self.dimensions[: MOST_LISTED + 1]:
-            if not self.is_shown(block):
-                continue
+        for block, values in [entry for entry in self.dimensions if self.is_shown(entry[0])][: MOST_LISTED + 1]:
             kind = int(number(values, 70, 0)) % 8
             kind = KINDS[kind] if kind < len(KINDS) else None
             measured = None if kind == "angular" else number(values, 42)
-            shown = by_block.get(name_in(values, 2), "")
-            written = plain(values.get(1, [""])[0][:LONGEST_TEXT] or "<>")
+            shown, own = by_block.get(name_in(values, 2), ""), values.get(1, [""])[0]
+            too_long += len(shown or own) > LONGEST_TEXT
+            shown, written = shorten(shown), plain(own[:LONGEST_TEXT] or "<>")
             rebuilt = not shown and "<>" in written
             if not shown:
                 shown = shorten(written.replace("<>", "" if measured is None else f"{measured:g}").strip())
@@ -631,6 +640,8 @@ class Drawing:
             if rebuilt:
                 entry["unsure"] = True
             dimensions.append(self.drawn(entry, block, values))
+        if too_long:
+            self.warnings.append(f"{too_long} texts are too long to list whole. Read them in a PDF of the drawing.")
         return dimensions, texts, loose
 
     def read_shapes(self):
@@ -676,9 +687,12 @@ class Drawing:
 
 
 def read(path):
-    drawing = Drawing()
-    for section, block, name, values in records(read_file(path)):
+    data, drawing = read_file(path), Drawing()
+    for section, block, name, values in records(data):
         drawing.add(section, block and block.upper(), name, values)
+    drawing.find_blocks()
+    if len(drawing.shapes) > MOST_LISTED:  # blocks that aren't shown may have filled the list
+        drawing.keep_shapes(records(data))
     return drawing.finish()
 
 

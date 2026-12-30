@@ -152,10 +152,10 @@ def limits_of(text, value=0):
     if not (match := UPPER_LOWER.fullmatch(text)):
         return None
     limits = []
-    for sign, value in ((match[1], decimal(match[2])), (match[3], decimal(match[4]))):
-        if value is None or (value and not sign):  # "0.02/0.01": which side of the size each is on would be a guess
+    for sign, limit in ((match[1], decimal(match[2])), (match[3], decimal(match[4]))):
+        if limit is None or (limit and not sign):  # "0.02/0.01": which side of the size each is on would be a guess
             return None
-        limits.append(-value if sign == "-" else value)
+        limits.append(-limit if sign == "-" else limit)
     return sorted(limits)
 
 
@@ -414,14 +414,20 @@ class Review:
         sizes = [size for size in sizes if not size.get("reference")]
         if len(sizes) < 2:
             return None
-        value, given = (
-            sizes[0]["value"],
-            [str(size["tolerance"]) for size in sizes if size.get("tolerance") is not None],
-        )
-        if len({tuple(limits_of(text, value) or [text.strip()]) for text in given}) > 1:
-            why = f"{show(value)} is given with different tolerances: {', '.join(quote(text) for text in given[:5])}."
+        value = sizes[0]["value"]
+        given = [str(size["tolerance"]) for size in sizes if size.get("tolerance") is not None]
+        listed = ", ".join(quote(text) for text in given[:5])
+        read = {tuple(limits) for text in given if (limits := limits_of(text, value))}
+        codes = {"".join(text.split()) for text in given if not limits_of(text, value)}
+        if len(read) > 1:
+            why = f"{show(value)} is given with different tolerances: {listed}."
             fix = "Keep the right one, and remove the others."
             return self.find("serious", "Contradicting tolerances", "Dimension chain", name, why, fix, sizes)
+        if len(read) + len(codes) > 1:
+            return self.skip(
+                f"size given twice: {name}",
+                f"{show(value)} is given with {listed}, and not all of these can be read here. Do they mean the same?",
+            )
         why = f"{show(value)} is given {len(sizes)} times. A later change can miss one of them."
         fix = "Keep one, and remove the others or mark them as reference, in brackets."
         return self.find("minor", "Size given twice", "Dimension chain", name, why, fix, sizes)
