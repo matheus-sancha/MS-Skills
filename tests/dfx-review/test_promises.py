@@ -1,4 +1,4 @@
-"""What the skill promises about its scripts: they read the file they are given, use no network and change nothing."""
+"""What the skill promises about its scripts: they read the files they are given, use no network and change nothing."""
 
 import ast
 import json
@@ -47,8 +47,9 @@ class Code(ScriptCase):
         shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
         before = sorted(scripts.rglob("*"))
         environment = {name: value for name, value in os.environ.items() if name != "PYTHONDONTWRITEBYTECODE"}
-        for script in ("read_dxf.py", "read_step.py", "check_limits.py"):
+        for script in sorted(TREES.keys() - {"common.py"}):
             command = [sys.executable, str(scripts / script), str(self.folder / "missing")]
+            command += ["--font", str(self.folder / "missing")] if script == "lay_out_pages.py" else []
             result = subprocess.run(command, capture_output=True, text=True, timeout=SECONDS, env=environment)
             self.assertIn("No such file", json.loads(result.stdout)["error"])
         self.assertEqual(sorted(scripts.rglob("*")), before)
@@ -70,7 +71,7 @@ class Instructions(ScriptCase):
 
     def test_every_path_in_a_command_is_in_single_quotes(self):
         scripts = [script for command in COMMANDS for script in re.findall(r"scripts/(\w+\.py)", command)]
-        self.assertCountEqual(scripts, ["read_dxf.py", "read_step.py", "check_limits.py"])
+        self.assertCountEqual(scripts, TREES.keys() - {"common.py"})
         for command in [*COMMANDS, *re.findall(r"--shop [^`]+", GUIDES["SKILL.md"])]:
             with self.subTest(command):
                 self.assertNotIn("<", re.sub(r"'[^']*'", "", command))

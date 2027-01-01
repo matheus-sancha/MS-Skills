@@ -1,4 +1,4 @@
-"""What the three scripts share: reading the one file they are given, and printing JSON.
+"""What the scripts share: reading the files they are given, and printing JSON.
 
 Nothing here or in the scripts uses the network or writes a file.
 """
@@ -110,3 +110,59 @@ def doubt(frame, reason):
 def quote(text):
     """Text from the file, short and in quotes, so that it can't pass for the script's own words."""
     return repr(text if len(text) <= 40 else text[:40] + "...")
+
+
+# ── Pictures of pages ──────────────────────────────────────────────────────────
+
+LARGEST_PICTURE = 20_000_000  # pixels
+MOST_SHEETS = 50
+HEADER = re.compile(rb"P5\s+(?:#[^\n]{0,200}\n\s*){0,5}([0-9]{1,5})\s+([0-9]{1,5})\s+255\s")
+
+
+def read_pages(path, what):
+    """The grey pictures in a PGM file, one for each page: [(width, height, one byte for each pixel)]."""
+    if not path:
+        raise InputError(f"wrong command: give the pictures of {what}")
+    data, start, pages = read_file(path), 0, []
+    while start < len(data):
+        header = HEADER.match(data, start, start + 1200)
+        if not header:
+            raise InputError(f"{path} should hold grey pictures in the PGM format, as pdftoppm -gray writes them")
+        width, height = int(header[1]), int(header[2])
+        start = header.end() + width * height
+        if not 100 <= min(width, height) or width * height > LARGEST_PICTURE or start > len(data):
+            raise InputError(f"picture {len(pages) + 1} in {path} is cut off, or has a size that can't be used")
+        if len(pages) == MOST_SHEETS:
+            raise too_much("sheets")
+        pages.append((width, height, data[header.end() : start]))
+    if not pages:
+        raise InputError(f"{path} holds no picture")
+    return pages
+
+
+def ink_of(picture):
+    """1 for each pixel that differs from the paper, whatever the paper's shade, and 0 for the rest."""
+    _, _, pixels = picture
+    paper = max(range(256), key=pixels.count)
+    return pixels.translate(bytes(abs(shade - paper) > 24 for shade in range(256)))
+
+
+def boxes_of(place):
+    """The places of a finding: [[left, top, right, bottom, sheet]]. A place is one box or a list of boxes."""
+    if not isinstance(place, list) or not place:
+        return []
+    found = []
+    for box in place if isinstance(place[0], list) else [place]:
+        numbers = isinstance(box, list) and all(type(number) in (int, float) for number in box)
+        if not numbers or len(box) not in (4, 5):
+            raise InputError(f"a place should be [left, top, right, bottom], or a list of these: {quote(str(box))}")
+        left, top, right, bottom, sheet = [*box, 1][:5]
+        if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+            raise InputError(
+                f"the place {quote(str(box))} isn't a box in fractions of the sheet, from 0 to 1. "
+                "Places read from a DXF have to be found again on the PDF"
+            )
+        if sheet != int(sheet) or not 1 <= sheet <= MOST_SHEETS:
+            raise InputError(f"the sheet in the place {quote(str(box))} isn't a sheet number")
+        found.append([left, top, right, bottom, int(sheet)])
+    return found

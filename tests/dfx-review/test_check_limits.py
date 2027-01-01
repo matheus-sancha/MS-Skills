@@ -183,13 +183,15 @@ class Roughness(LimitsCase):
         )
         self.assertEqual([entry["check"] for entry in found["not_run"]], ["surface finish of slot"])
 
-    def test_one_finding_for_several_features_has_no_feature_s_place(self):
+    def test_one_finding_for_several_features_gives_each_place(self):
         note, first, second = [9, 9, 9, 9], [1, 2, 3, 4], [5, 6, 7, 8]
         sizes = [size("hole", tolerance="±0.05", place=first), size("bore", tolerance="±0.05", place=second)]
-        self.assertEqual(self.finding(*sizes, general_ra=0.2)["place"], None)
+        self.assertEqual(self.finding(*sizes, general_ra=0.2)["place"], [first, second])
         self.assertEqual(self.finding(*sizes, general_ra=0.2, general_ra_place=note)["place"], note)
         self.assertEqual(self.finding(sizes[0], general_ra=0.2)["place"], first)
-        self.assertEqual(self.finding(*sizes, general_ra=0.2, general_ra_place="title block")["place"], None)
+        self.assertEqual(self.finding(*sizes, general_ra=0.2, general_ra_place="title block")["place"], [first, second])
+        sizes[1]["place"] = first
+        self.assertEqual(self.finding(*sizes, general_ra=0.2)["place"], first)
 
     def test_what_cannot_be_checked_is_listed(self):
         self.assertIn("made_by", self.check(general_ra=0.8)["not_run"][0]["reason"])
@@ -200,7 +202,11 @@ class Chains(LimitsCase):
     def test_sizes_that_do_not_add_up(self):
         sizes, line = self.lengths(30, 52, 30, overall=110, tolerances=["±0.1", "±0.1", None, "±0.2"])
         sizes[2]["reference"] = True
+        places = [[n, 1, n + 1, 2, 3] for n in range(4)]  # on sheet 3
+        for entry, place in zip(sizes, places):
+            entry["place"] = place
         found = self.finding(*sizes, chains=[line])
+        self.assertEqual(found["place"], places)
         self.assertEqual((found["severity"], found["title"]), ("serious", "Sizes don't add up"))
         self.assertIn("30 + 52 + 30 = 112", found["why"])
 

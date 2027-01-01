@@ -28,6 +28,13 @@ In the spoiled page's key the values are the true ones, and `spoiled` lists the 
 The script that made the parts needs other libraries, so it isn't here. Don't edit a part or a key by hand.
 The drawings are clean and one script made them all, so results on them are a best case.
 
+## The pages
+
+`test_pages.py` draws each part's sheet from its DXF, asks for a finding about every callout on it, and checks the layout and the finished pages.
+One test follows `PAGES.md` to the letter on part-06, upright and turned. It needs `pdftoppm`, `pypdf`, `reportlab` and the DejaVu fonts, and is skipped without them, as in CI. Run it after a change to `PAGES.md`.
+
+Before a release, make both PDFs from a real review of each part, run `check_pages.py` and look at every page.
+
 ## NIST's file
 
 One test reads FTC 06, a free test model by NIST that stores its GD&T in the STEP file. It isn't copied here.

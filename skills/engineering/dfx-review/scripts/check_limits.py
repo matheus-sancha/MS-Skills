@@ -32,7 +32,7 @@ Output:
                 `grade` is the coarsest grade the tolerance is good for, such as "IT10", or
                 "tighter than IT5". `ra_limit` is one eighth of the total tolerance.
     findings    in the review's schema: title, severity, rule, where, why, fix, sure, place.
-                `place` is null when a finding is about several features and has no place of its own
+                `place` is a list of places when a finding is about several sizes, and null without any
     not_run     [{check, reason}] for everything that couldn't be checked
     shop        the shop's name, or null for generic limits only
 
@@ -127,12 +127,12 @@ def name_of(value, otherwise):
 
 
 def place_of(place):
-    """The place given for a size, when it is one: [x, y, x, y]."""
+    """The place given for a size, when it is one: [x, y, x, y], and the sheet when it isn't the first."""
 
     def is_coordinate(number):
         return isinstance(number, Decimal) and abs(number) < 10**9
 
-    return place if isinstance(place, list) and len(place) == 4 and all(map(is_coordinate, place)) else None
+    return place if isinstance(place, list) and len(place) in (4, 5) and all(map(is_coordinate, place)) else None
 
 
 def limits_of(text, value=0):
@@ -277,6 +277,10 @@ class Review:
         self.not_run.append({"check": check, "reason": reason})
 
     def find(self, severity, title, rule, where, why, fix, sizes, place=None):
+        places = []
+        for given in [place] if place_of(place) else [size.get("place") for size in sizes]:
+            if place_of(given) and given not in places:
+                places.append(given)
         self.findings.append(
             {
                 "title": title,
@@ -286,7 +290,7 @@ class Review:
                 "why": why,
                 "fix": fix,
                 "sure": not any(size.get("unsure") for size in sizes),
-                "place": place_of(place or sizes[0].get("place")),
+                "place": places if len(places) > 1 else places[0] if places else None,
             }
         )
 
@@ -350,8 +354,6 @@ class Review:
                 continue
             why = f"Ra {show(asked)} {RA[self.units][0]} is asked for. {reason}"
             fix = "Ask for a rougher finish, or confirm that this one is intended."
-            if len(sizes) > 1 and place_of(place) is None:
-                sizes = [{**size, "place": None} for size in sizes]  # the first one's place would pass for all of them
             self.find(severity, "Very smooth surface", "Machining rule 3", names, why, fix, sizes, place)
 
     def check_size(self, size, name):
