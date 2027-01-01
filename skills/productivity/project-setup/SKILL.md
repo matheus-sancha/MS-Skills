@@ -5,7 +5,7 @@ description: Set up a new claude.ai project for a development, so its repo and i
 
 # Project setup
 
-The **home repo** holds the rules that every project of the user's follows. Its **onboarding page** says what a new project needs: the text for the project's instructions, the cloud environment, and the steps by which a repo joins. This skill is the order of work; the page is the source for everything else. Read it fresh on every run. Where the two differ, the page wins on what a project needs and how a repo joins; every yes this skill asks for, and private by default, stay.
+The **home repo** holds the rules that every project of the user's follows. Its **onboarding page** says what a new project needs: the text for the project's instructions, the cloud environment, and the steps by which a repo joins. This skill is the order of work; the page is the source for everything else. Read it fresh on every run. Where the two differ, the page wins on what a project needs and how a repo joins; every yes this skill asks for, private by default, and the rule that no home-repo text goes into the new repo (step 5) stay.
 
 - Home repo: `matheus-sancha/MS-Home`, unless the user names another.
 - Onboarding page: `docs/onboarding.md` in it.
@@ -13,6 +13,8 @@ The **home repo** holds the rules that every project of the user's follows. Its 
 The user has already created the claude.ai project, since no tool can. The skill's place is that project's own chat, where the tools for project settings are (`get_project_settings`, `update_project_settings`).
 
 The environment, the repos and the instructions are all in place before the first thread starts, because a thread keeps what the project held then.
+
+When the user declines a call, or the session's permissions refuse it, stop and ask the user what they want instead. That holds for every call in these steps: don't try the same thing with another tool. A message that a call was denied or isn't allowed is a refusal, also when it comes back as an error.
 
 ## In a session without the settings tools
 
@@ -25,9 +27,9 @@ Only the user can change the project then. Do the steps below, with these differ
 
 ## 1. Read the onboarding page
 
-Read the page, and every file it points to for a step you will take, through the GitHub connector or `gh`, whichever the session is allowed.
+Read the page, and every file it points to for a step you will take, through the GitHub connector, or with `gh` when that is missing or fails for a reason other than a refusal.
 
-- The home repo can't be read: say that you want to add `<owner>/<home repo>` to this project, which opens it to all of the project's threads. Ask for a yes to that, for the name of their own home repo if it isn't this one, or to connect GitHub. Stop until you can read it.
+- The home repo can't be read: say that you want to add `<owner>/<home repo>` to this project, which opens it to all of the project's threads. Ask for a yes to that, for the name of their own home repo if it isn't this one, or to connect GitHub. After the yes, add it (`update_project_settings`). Stop until you can read it.
 - The home repo has no onboarding page: ask the user where its steps are, and stop until you know.
 - The page names a cloud environment: compare it with the project's own (`get_project_settings` gives its id, `get_environment` its name). When they differ, ask the user to change it in the project's settings.
 
@@ -44,15 +46,15 @@ Take what the user already said, and ask for the rest, one question per message:
 
 Then show the four answers, what will be created, and the two repos that will be added to this project, and get one yes for all of it.
 
-_Done when_: the user said yes to the four answers together.
+_Done when_: the user said one yes that covers the four answers, what will be created and the two repos to add.
 
 ## 3. Get the repo
 
 - **It exists:** use it as it is.
-- **It is new:** create it private, with a first commit, because a pull request needs a branch to go into. The name holds only letters, digits, `-`, `_` and `.`. Use the GitHub connector's `create_repository` with `private` and `autoInit` on. When the user or the session's permissions refuse the call, stop and ask the user what they want instead. When the tool is missing or returns an error, use `gh api user/repos -f name='<name>' -F private=true -F auto_init=true`. When neither way works, give the user the link `https://github.com/new?name=<name>&visibility=private`, ask them to tick **Add a README**, and wait.
+- **It is new:** create it private, with a first commit, because a pull request needs a branch to go into. The name holds only letters, digits, `-`, `_` and `.`. Use the GitHub connector's `create_repository` with `private` and `autoInit` on. When the tool is missing, or fails for a reason other than a refusal, use `gh api user/repos -f name='<name>' -F private=true -F auto_init=true`. When neither way works, give the user the link `https://github.com/new?name=<name>&visibility=private`, ask them to tick **Add a README**, and wait.
 - **It should be public:** the user makes that switch, under **Settings → General → Danger Zone** of the repo. Give the link, and go on meanwhile.
 
-Add both repos to the project (`update_project_settings`), the home repo too if it isn't there yet. The user confirms each on a card.
+Add to the project whichever of the two repos it doesn't hold yet (`update_project_settings`). The user confirms each on a card.
 
 _Done when_: the project lists both repos, or the user said they added them, and you have read the new one's default branch through GitHub.
 
@@ -71,9 +73,11 @@ _Done when_: the instructions are written and read back, or the user has the tex
 
 ## 5. Have the repo onboarded
 
-Start one thread for the page's steps (`start_thread`), or do them here when the session has no such tool. Give it the four answers in the user's own words, the repo, and the page to follow. What each step is, who does it and how a change reaches `main` are the page's and the home repo's to say. Every file change goes through a pull request that the user merges.
+First check the environment once more, as in step 1. Start no thread until it is the one the page names; without the settings tools, the user's word is enough.
 
-Tell the thread that nothing from the private home repo is copied into the new repo, its pull requests and issues included. That holds for a private repo too, because its whole history is readable on the day it goes public.
+Then start one thread for the page's steps (`start_thread`), or do them here when the session has no such tool. Give it the four answers in the user's own words, the repo, and the page to follow. What each step is, who does it and how a change reaches `main` are the page's and the home repo's to say. Every file change goes through a pull request that the user merges.
+
+Tell the thread whether the repo is or will be public, and that nothing from the private home repo is copied into the new repo, its pull requests and issues included. That holds for a private repo too, because its whole history is readable on the day it goes public.
 
 _Done when_: every step on the page is done, waits in a pull request, or is named as skipped with the page's reason.
 
