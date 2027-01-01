@@ -138,7 +138,7 @@ diff, `lean-code-reviewer` reviews a whole codebase, and Claude Code's built-in
 | Skill | Invocation | Purpose |
 |---|---|---|
 | [step-reader](./skills/engineering/step-reader/) | auto | Say what a STEP file (ISO 10303-21) holds: part, assembly or 2D drawing, its schema, units and product tree |
-| [dfx-review](./skills/engineering/dfx-review/) | slash | Read the GD&T tolerance frames in a DXF or STEP file, and check sizes against tolerance grades, roughness limits and dimension chains. The full drawing review isn't built yet |
+| [dfx-review](./skills/engineering/dfx-review/) | auto | Review one machined part's drawing (PDF or DXF) before it goes to a shop: what is missing, wrong or costly, with every serious finding in a short summary. Reports, marked-up drawings and comparing with a 3D model aren't built yet |
 
 ### Flutter
 
@@ -213,7 +213,8 @@ paths.
   needs git, Node.js 24 or later, and Chrome or Chromium. Outside a Claude Code
   cloud session, set `CHROME_PATH` to the browser's executable.
 - `step-reader` and `dfx-review` need Python 3 (`dfx-review` 3.9 or later), and no
-  packages. Their scripts read only the files they are given.
+  packages. Their scripts read only the files they are given. `dfx-review` reads
+  a PDF with the tools the app already has, and writes only in a temporary folder.
 - `project-setup` runs in a claude.ai project's chat and reads a home repo with
   an onboarding page. It names the author's own, so give it yours when it asks
   for access to that one.
