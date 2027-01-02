@@ -73,7 +73,7 @@ HEADINGS = {
 }
 ABOUT = ("part", "drawing", "standard", "limits", "verdict")
 MOST_FINDINGS = 200
-MOST_PLACES = 200  # of all findings together. With MOST_WORK it keeps the time near a minute at worst
+MOST_PLACES = 200  # of all findings together. With MOST_WORK it keeps the time at about two minutes at worst
 LARGEST_INPUT = 10 * 1024 * 1024  # bytes
 
 # What to write when the font lacks a symbol.
@@ -144,8 +144,8 @@ STYLES = [(1, True), (1, False), (0.8, False)]  # size of the text, and whether 
 FEW = 3  # so many comments without a good spot choose first in the next try
 TRIES = 8  # at most, on one sheet
 FULL = 10  # with more comments without room than this, trying again in another order doesn't help
-MOST_WORK = 30_000_000  # for the whole drawing, about a minute. After that, each sheet gets one quick try
-QUICK = 30_000  # the work for one callout in such a try
+MOST_WORK = 30_000_000  # for the whole drawing, about a minute. Quick tries after that: about two minutes at worst
+QUICK = 30_000  # the work for one callout in a quick try, which each sheet still gets
 WIDTHS = [0.17, 0.23, 0.125]  # of a comment box, from the one tried first
 
 

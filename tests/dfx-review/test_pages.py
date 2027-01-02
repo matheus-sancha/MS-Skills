@@ -536,12 +536,14 @@ class Check(PagesCase):
             (400, 300, 1000, 800),
             (660, 300, 684, 800),
         )  # a view around the callout, and a thin one beside it
+        letter = (660, 348, 684, 372)  # as large as the closed part of a big letter
         left, right = [300, 350, 380, 370], [1100, 350, 1180, 370]
         for view, box, x, crosses in (
             (around, left, 380, False),
             (around, right, 1100, True),
             (thin, left, 380, False),
             (thin, right, 1100, True),
+            (letter, right, 1100, False),
         ):
             with self.subTest(view=view, box=box):
                 sheet = self.sheet(place)

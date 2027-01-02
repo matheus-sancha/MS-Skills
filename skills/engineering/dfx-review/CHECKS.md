@@ -20,7 +20,7 @@ The engineer never sees the numbers in these tables. In `rule` and `not_run`, na
 | 10 | Thread standard, pitch and class | Minor |
 | 11 | Surface finish: a general one, and one of its own on fits and seals | Minor |
 | 12 | Edge condition: break or deburr, with a limit | Minor |
-| 13 | Inside corner radii, also at the shoulders of a shaft. Between the floor and the walls of a pocket or slot, only when rule 5 finds it deep, and then minor | Minor. Serious in a deep pocket |
+| 13 | Inside corner radii, also at the shoulders of a shaft and where two straight edges of the outline meet inwards. Between the floor and the walls of a pocket or slot, only when rule 5 finds it deep, and then minor | Minor. Serious in a deep pocket |
 | 14 | Whether sizes apply before or after a heat treatment or coating. Only when the drawing calls for one | Minor. Serious when a fit depends on it |
 | 15 | The drawing standard, with its year. Tornincasa, *Technical Drawing for Product Design* (Springer, 2021), section 4.6 | Minor. Serious when the drawing has tolerance frames and names no standard: a missing year alone is minor |
 | 16 | First- or third-angle symbol | Minor. Serious when no plane cuts the part into two mirror halves and nothing in the views, such as a hidden line, settles the projection: its mirror image could be made. With one view it isn't needed |

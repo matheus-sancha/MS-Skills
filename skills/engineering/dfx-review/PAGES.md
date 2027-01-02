@@ -22,7 +22,7 @@ On Windows the fonts are in `C:\Windows\Fonts`, such as `arial.ttf` and `arialbd
 
 Run these in bash, also on Windows: PowerShell's `>` changes the bytes of a picture. They need the folder of this skill, the drawing, and a temporary folder that holds `review.json`. Each block needs the ones before it.
 
-**1. Lay out**, always. Act on each of the `problems` before going on: most of them are a place that is missing or wrong in `review.json`. "No room" names the comments that lost their fix, or all but their number: move the `place` of some to another field or view where that is as true, or leave it.
+**1. Lay out**, always. When the command tool has a time limit, set it to at least three minutes. Act on each of the `problems` before going on: most of them are a place that is missing or wrong in `review.json`. "No room" names the comments that lost their fix, or all but their number: shorten their `fix` in `review.json` first, then move a `place` to another field or view where that is as true, and never drop one of several only to make room. What still has no room may stay so.
 
 ```sh
 cksum '<drawing.pdf>'

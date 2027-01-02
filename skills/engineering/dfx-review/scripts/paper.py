@@ -9,9 +9,7 @@ from common import grown, ink_of  # noqa: E402
 
 CELLS = 400  # along the longer side of a sheet
 GAP = 0.004  # of the sheet's longer side: what a comment leaves free around a callout
-ROOM = (
-    40  # cells: a smaller closed space is the inside of a letter or an arrow, a larger one is a view or a table's cell
-)
+ROOM = 40  # cells: a closed space is a view or a table's cell from this size on, and inside a letter or arrow below it
 ACROSS = 15  # so many cells inside a view, more than its callout asks for, and a line goes across it
 
 
