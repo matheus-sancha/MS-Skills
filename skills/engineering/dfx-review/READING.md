@@ -20,7 +20,7 @@ With more than 10 pages, ask which ones show the part.
 1. Look at each whole sheet, turned so that the title block reads normally.
 2. Zoom in on every callout, until each character is clear. When this session can't zoom, say so, and mark what is too small to be certain.
 3. Compare the picture with the text. Text that the picture doesn't show isn't on the drawing.
-4. Take the place of each callout from `boxes.html`, which gives the box of every word and the size of its page: divide the one by the other. On a sheet that is turned in the file, the two numbers of its size are the wrong way round: swap them when the picture's shape says so. Without text in the file, measure it on the picture.
+4. Take the place of each callout from `boxes.html`, which gives the box of every word and the size of its page: divide the one by the other. A slanted callout can come out as several words: take one box around them all. On a sheet that is turned in the file, the two numbers of its size are the wrong way round: swap them when the picture's shape says so. Without text in the file, measure it on the picture.
 
 **A scan** is a sheet made of one picture, with or without recognised text behind it: `pdfimages -list` shows a single picture that fills the page, and lines turn into blocks when you zoom. A CAD export without text has its letters turned into lines, which stay sharp: read it from the picture alone.
 
@@ -34,7 +34,7 @@ The comment at the top of the script describes the JSON. Go through all of it:
 
 - **`frames`**: copy them as they are, and find what each one points to. A frame belongs to the note or size beside or above it, or to the feature at the end of its leader.
 - **`dimensions` and `texts`**: every size, note and title block line. `from` and `to` say what a size measures. What has `layer_off` isn't on the drawing.
-- **`shapes`**: the views. Group them by place into views, then name each feature: a circle in one view and dashed lines in another are one hole. A leader is often a plain line that starts at a note. This is how you see that a feature has no size or position. Never work out a missing size from `shapes`, or from the picture of a PDF: it stays missing.
+- **`shapes`**: the views. Group them by place into views, then name each feature: a circle in one view and dashed lines in another are one hole. A leader is often a plain line that starts at a note. This is how you see that a feature has no size or position. Never work out a missing size from `shapes`, or from the picture of a PDF: it stays missing. Measuring a view to compare it with a written size, as for the scale, is fine.
 - **`warnings`**: act on each one. For GD&T that isn't in frame objects, ask for a PDF of the same drawing. Without one, read it from `texts`. Mark it unsure either way.
 
 A program that turns the DXF into a picture can drop or move texts, so where they differ, the JSON is right.
@@ -49,7 +49,7 @@ python3 '<skill folder>/scripts/read_step.py' '<model.stp>'
 
 ## Unsure
 
-Mark a value `"unsure": true` when any character of it is covered, overprinted, cut off, missing or a placeholder box, or when the picture and the text disagree. This goes for symbols too. Give your best reading. What the rest of the drawing makes likely doesn't make it certain. A value that reads clearly is never unsure, also when it looks wrong.
+Mark a value `"unsure": true` when any character of it is cut off, missing or a placeholder box, when something that covers or overprints it leaves doubt about a character, or when the picture and the text disagree. This goes for symbols too. Give your best reading. What the rest of the drawing makes likely doesn't make it certain. A value that reads clearly is never unsure, also when it looks wrong.
 
 ## review.json
 
@@ -61,7 +61,8 @@ Mark a value `"unsure": true` when any character of it is covered, overprinted, 
  "frames": [{"feature": "", "characteristic": "", "tolerance": 0.0, "diameter_zone": false, "material_condition": "MMC | LMC | null", "datums": ["A"], "unsure": false, "place": [0, 0, 0, 0]}],
  "datums": [{"letter": "", "feature": "", "unsure": false, "place": [0, 0, 0, 0]}],
  "findings": [{"title": "", "severity": "serious | costly | minor | note", "rule": "", "where": "", "why": "", "fix": "", "sure": true, "place": [0, 0, 0, 0]}],
- "not_run": [{"check": "", "reason": ""}]}
+ "not_run": [{"check": "", "reason": ""}],
+ "about": {"open": ["a question without an answer, as text"]}}
 ```
 
 The comment at the top of `check_limits.py` describes the fields it reads, and how to write a tolerance. Beyond that:

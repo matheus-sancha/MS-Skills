@@ -129,7 +129,7 @@ class Check:
             if not near(line[:2], box, 1.5) or not reached:
                 self.say(f"the line of {where} doesn't lead from it to its callout")
                 continue
-            if papers[sheet - 1].crosses(papers[sheet - 1].inside(line, reached[0]), reached[0]):
+            if papers[sheet - 1].crosses(line, reached[0]):
                 self.say(f"the line of {where} goes across a view or table")
             long = max(self.sheets[sheet - 1][:2])
             for owner, place in places:

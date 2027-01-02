@@ -56,12 +56,12 @@ One message, with only the parts that apply:
 3. **Text of the template**, when CHECKS.md found any: name those fields, and ask whether the material, the general tolerance and the scale are real.
 4. **Costly items**, together in one question: "Which of these are intended?"
 
-Ask about nothing else. With nothing to ask, go on. Otherwise wait for the answer, then:
+One line may say that the drawing isn't ready yet, without the findings. Ask about nothing else. With nothing to ask, go on. Otherwise wait for the answer, then:
 
-- **The engineer settles a value**: write it down, clear its `unsure`, and repeat step 3 for what depends on it. The script's new findings replace all its earlier ones.
+- **The engineer settles a value**, or says whether fields are the template's: write it down, clear its `unsure`, and repeat step 3 for what depends on it. The script's new findings replace all its earlier ones.
 - **The reading is right and the drawing is wrong** ("52 should be 50"): keep the value as drawn, and put the correction in the finding's `fix`.
 - **A costly item is intended**: make it a `note`, and reword its title and fix to say so. **It isn't**, also when only the others were called intended: make it `serious`.
-- **No answer**, "go on" or "leave it open": a value stays `unsure`, an item stays `costly`, and a material that may be the template's stays serious and not `sure`. Each open question goes in `review.json` under `"about": {"open": []}`, and a costly item counts as serious until someone confirms it. The same goes for one that first appears after the answers.
+- **No answer**, "go on" or "leave it open": a value stays `unsure`, an item stays `costly`, and every finding that rests on the question gets `"sure": false`. Each open question goes in `review.json` under `"about": {"open": []}`, and a costly item counts as serious until someone confirms it. The same goes for one that first appears after the answers.
 
 When the engineer said beforehand to go on without answers, or nobody is there, don't wait: give the summary with these questions in it, as one message.
 

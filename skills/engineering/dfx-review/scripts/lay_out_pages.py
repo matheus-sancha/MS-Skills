@@ -73,7 +73,7 @@ HEADINGS = {
 }
 ABOUT = ("part", "drawing", "standard", "limits", "verdict")
 MOST_FINDINGS = 200
-MOST_PLACES = 200  # of all findings together. They keep the time near a minute at worst
+MOST_PLACES = 200  # of all findings together. With MOST_WORK it keeps the time near a minute at worst
 LARGEST_INPUT = 10 * 1024 * 1024  # bytes
 
 # What to write when the font lacks a symbol.
@@ -141,9 +141,11 @@ NEAR, FAR = 0.12, 0.45  # of the sheet's longer side: how long a line may get. N
 TEXT_SIZE = 0.0092  # of the sheet's longer side
 CROSSING = 200  # in cells: what a line across a view costs. A comment gives up its fix before it takes such a line
 STYLES = [(1, True), (1, False), (0.8, False)]  # size of the text, and whether the fix is in the comment
-FEW, TRIES = 3, 8  # so many comments without a good spot choose first in the next try, and the most tries in one go
+FEW = 3  # so many comments without a good spot choose first in the next try
+TRIES = 8  # at most, on one sheet
 FULL = 10  # with more comments without room than this, trying again in another order doesn't help
-MOST_WORK = 200_000  # lines to price on one sheet. After that, no more tries
+MOST_WORK = 30_000_000  # for the whole drawing, about a minute. After that, each sheet gets one quick try
+QUICK = 30_000  # the work for one callout in such a try
 WIDTHS = [0.17, 0.23, 0.125]  # of a comment box, from the one tried first
 
 
@@ -174,13 +176,11 @@ def ends_of(callout, others, long):
 class Sheet(Paper):
     """One sheet of the drawing, as a grid that knows which cells are taken."""
 
-    def __init__(self, number, picture, callouts, keep_clear):
+    def __init__(self, number, picture, callouts, keep_clear, work=0):
         super().__init__(picture)
-        self.number, self.comments, self.work = (
-            number,
-            [],
-            0,
-        )  # the boxes of the comments placed so far, and lines priced
+        self.number = number
+        self.comments = []  # the boxes of the comments placed so far
+        self.work = work  # so far, for this sheet and the ones before it: about a microsecond each
         regions = [box for box in callouts if is_region(box, self.long)]
         self.callouts = [box for box in callouts if box not in regions]
         for boxes, what in ((regions, REGION), (self.callouts, SOLID)):
@@ -222,9 +222,14 @@ class Sheet(Paper):
                 if below[column + across] - below[column] - above[column + across] + above[column] == 0:
                     yield (column + margin) * cell, (row + margin) * cell
 
+    def used_up(self, before):
+        """Is the work for the drawing used up, and since `before` the work of a quick try too?"""
+        return self.work > MOST_WORK and self.work - before > QUICK
+
     def find_spot(self, shapes, callout):
         """The best (cost, box, line, shape) for one of the shapes [(wide, high)] near the callout, or None."""
-        best, others, ends, target = None, [], [], callout or [self.width / 2, self.height * 0.9] * 2
+        best, before, others, ends = None, self.work, [], []
+        target = callout or [self.width / 2, self.height * 0.9] * 2
         if callout:
             others = [other for other in self.callouts if shared(other, callout) < 0.5]
             ends = ends_of(callout, others, self.long)
@@ -233,6 +238,8 @@ class Sheet(Paper):
         for shape, (wide, high) in enumerate(shapes):
             near, far = (NEAR * self.long, FAR * self.long) if callout else (0, 2 * self.long)
             for start, reach, step in ((0, near, 2), (near, far, 4)):
+                if self.used_up(before):
+                    break
                 spots = []
                 around = [target[0] - wide - reach, target[1] - high - reach, target[2] + reach, target[3] + reach]
                 for x, y in self.free_spots(wide, high, around, step):
@@ -241,7 +248,7 @@ class Sheet(Paper):
                         spots.append((away / self.cell, x, y))
                 spots.sort()
                 for cost, x, y in spots:
-                    if best and cost >= best[0]:
+                    if best and cost >= best[0] or self.used_up(before):
                         break
                     box, line = [x, y, x + wide, y + high], None
                     if callout:
@@ -259,7 +266,7 @@ class Sheet(Paper):
 
         The price stops counting above `most`.
         """
-        self.work += 1
+        self.work += 10 + len(others)
         lines = [[*nearest(end, box), *end] for end in ends]
         lines.sort(key=lambda line: math.dist(line[:2], line[2:]))
         for line in lines:
@@ -273,14 +280,14 @@ class Sheet(Paper):
                 break
         else:
             return PRICE[SOLID], lines[0]
-        price, inside = math.dist(line[:2], line[2:]) / self.cell, 0
+        price, inside = math.dist(line[:2], line[2:]) / self.cell, False
         for cell in self.along(line, self.beside(callout)):
-            inside += not self.open[cell]
+            inside = inside or not self.open[cell]
             price += PRICE[self.cells[cell]] + INSIDE * (not self.open[cell])
             if price >= most:
                 return price, line
         price += PRICE[LINE] * 10 * passes(line, grown(callout, -1))
-        return price + CROSSING * self.crosses(inside, callout), line
+        return price + CROSSING * (inside and self.crosses(line, callout)), line
 
     def take(self, box, line):
         """Marks the cells of a placed comment, and those around its line, so that the next one stays clear of both."""
@@ -302,25 +309,17 @@ class Marker:
     def run(self):
         """The best try: what was placed, and the numbers of the findings whose comment had no room, that have a line
         across a view or another line, whose fix had no room, and that lack their number at a place."""
-        before, found, lowest, last = bytes(self.sheet.cells), [], {}, len(STYLES) - 1
-        for style in range(len(STYLES)):
-            first, hopeless = [], set()
-            for _ in range(TRIES):
-                self.sheet.cells, self.sheet.comments = bytearray(before), []
-                found.append(self.attempt(lowest, first))
-                _, left, rough, short, _ = found[-1]
-                hopeless.update(number for number in first[:FEW] if number in left + rough + short)
-                again = [number for worst in (left, rough, short) for number in sorted(worst) if number not in hopeless]
-                again = list(dict.fromkeys(again))[:FEW]
-                if not again or len(left) > FULL or self.sheet.work > MOST_WORK:
-                    break
-                # these choose first in the next try
-                first = again + [number for number in first if number not in again]
-            left = min(found, key=self.faults)[1]
-            if hopeless.issuperset(left) or min(lowest.values(), default=0) == last:
+        before, found, first, hopeless = bytes(self.sheet.cells), [], [], set()
+        for _ in range(TRIES):
+            self.sheet.cells, self.sheet.comments = bytearray(before), []
+            found.append(self.attempt(first))
+            _, left, rough, short, _ = found[-1]
+            hopeless.update(number for number in first[:FEW] if number in left + rough + short)
+            again = [number for worst in (left, rough, short) for number in sorted(worst) if number not in hopeless]
+            again = list(dict.fromkeys(again))[:FEW]
+            if not again or len(left) > FULL or self.sheet.work > MOST_WORK:
                 break
-            for number in self.around(left):  # the comments around them make room
-                lowest[number] = last if len(left) > FULL else min(style + 1, last)
+            first = again + [number for number in first if number not in again]  # these choose first in the next try
         return min(found, key=self.faults)
 
     def faults(self, tried):
@@ -331,34 +330,16 @@ class Marker:
     def places(self, finding):
         return [box for box, sheet in finding["boxes"] if sheet == self.sheet.number]
 
-    def around(self, left):
-        """The numbers of the findings with a place near one of those in `left`."""
-        reach = NEAR * self.sheet.long
-        near = [
-            grown(box, 2 * reach)
-            for finding in self.findings
-            if finding["number"] in left
-            for box in self.places(finding)
-        ]
-        return {
-            finding["number"]
-            for finding in self.findings
-            if finding["number"] in left or any(overlap(box, other) for box in self.places(finding) for other in near)
-        }
-
-    def attempt(self, lowest, first):
-        """One try, with the same answer as run(). `lowest` is the first style that a comment may have, when not 0."""
+    def attempt(self, first):
+        """One try, with the same answer as run(). The findings in `first` choose their spots first."""
         items, left, rough, short, bare = [], [], [], [], []
         order = {number: at - len(first) for at, number in enumerate(first)}
         for finding in sorted(self.findings, key=lambda finding: order.get(finding["number"], 0)):
-            callouts, style = self.places(finding), lowest.get(finding["number"], 0)
-            if len(left) > FULL and finding["number"] in self.around(left):
-                style = len(STYLES) - 1
-            size = TEXT_SIZE * self.sheet.long * STYLES[style][0]
+            callouts, size = self.places(finding), TEXT_SIZE * self.sheet.long
             number_only = {"lines": [], "wide": 2.6 * size, "high": 2.2 * size, "size": size}
             layouts, spot = [number_only], None
             if finding["home"] == self.sheet.number:  # otherwise its comment is on another sheet
-                layouts, spot, beside = self.place_comment(finding, callouts, style)
+                layouts, spot, beside = self.place_comment(finding, callouts)
                 if spot is None:
                     left.append(finding["number"])
                     layouts = [number_only]
@@ -387,10 +368,10 @@ class Marker:
                 rough.append(finding["number"])
         return items, left, rough, short, bare
 
-    def place_comment(self, finding, callouts, lowest):
+    def place_comment(self, finding, callouts):
         """(layouts, spot, callout) in the first style with a good spot, or else in the first with any."""
         found = [], None, None
-        for scale, with_fix in STYLES[lowest:]:
+        for scale, with_fix in STYLES:
             size = TEXT_SIZE * self.sheet.long * scale
             layouts = [self.comment(finding, size, width * self.sheet.long, with_fix) for width in WIDTHS]
             spot, beside = self.best_spot(layouts, callouts)
@@ -767,11 +748,11 @@ def lay_out(path, sheets_path, font, bold):
         width, height, _ = pictures[number - 1]
         return [left * width, top * height, right * width, bottom * height], number
 
-    marked_places = [place for finding in findings for place in finding["places"]]
+    open_places = [place for finding in findings if not finding["sure"] for place in finding["places"]]
     for name, unsure, places in review["callouts"]:
-        shown = any(a[4] == b[4] and overlap(a, b) for a in places for b in marked_places)
+        shown = any(a[4] == b[4] and overlap(a, b) for a in places for b in open_places)
         if unsure and not shown:
-            problems.append(f"{quote(name)} is unsure, and no finding says so at its place")
+            problems.append(f"{quote(name)} is unsure, and no finding at its place has 'sure' false")
     everywhere = [on_sheet(place) for _, _, places in review["callouts"] for place in places]
     for finding in findings:
         finding["boxes"] = []
@@ -788,28 +769,28 @@ def lay_out(path, sheets_path, font, bold):
 
     sheets, marked, placed = [], [], {}
     for number, picture in enumerate(pictures, 1):
-        sheet = Sheet(number, picture, [box for box, at in everywhere if at == number], [box for box, at in clear if at == number])  # fmt: skip
+        here = ([box for box, at in boxes if at == number] for boxes in (everywhere, clear))
+        sheet = Sheet(number, picture, *here, sheets[-1].work if sheets else 0)
         sheets.append(sheet)
         here = [f for f in findings if f["home"] == number or any(at == number for _, at in f["boxes"])]
         marker = Marker(sheet, here, writer)
         items, left, _, short, bare = marker.run()
         marked.append(marker.draw(items))
-        for lost, what, shown in ((left, "comment", "number"), (short, "fix", "title")):
-            if lost:
-                named = ", ".join(map(str, sorted(lost)))
-                named = f"finding{'s' * (len(lost) > 1)} {named}"
-                problems.append(f"no room on sheet {number} for the {what} of {named}: only the {shown} is there")
         for item in items:
             placed.setdefault((item["finding"]["number"], number), []).append(item)
+        nowhere = {finding["number"] for finding in here if (finding["number"], number) not in placed}
         for finding in here:
             finding["left"] = finding.get("left", False) or finding["number"] in left
             finding["cut"] = finding.get("cut", False) or finding["number"] in left + short
-            if (finding["number"], number) not in placed:
-                problems.append(f"finding {finding['number']} has no room for even its number on sheet {number}")
-            elif finding["number"] in bare:
-                problems.append(
-                    f"finding {finding['number']} has no room for its number at each place on sheet {number}"
-                )
+        for lost, what, still in (
+            (short, "fix", "only the title is there"),
+            (set(left) - nowhere, "comment", "only the number is there"),
+            (nowhere, "comment", "not even the number is there"),
+            (bare, "number", "it is missing at one or more of its places"),
+        ):
+            if lost:
+                named = f"finding{'s' * (len(lost) > 1)} {', '.join(map(str, sorted(lost)))}"
+                problems.append(f"no room on sheet {number} for the {what} of {named}: {still}")
     paper = PAPER[review["units"]]
     report = make_report(review, sheets, writer, paper)
     if cut := [finding for finding in findings if finding["cut"]]:

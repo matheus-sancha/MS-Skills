@@ -17,7 +17,7 @@ Eight machined parts, one spoiled page and one page with the text of a template,
 | part-07 | Mounting plate | No position for the holes from one edge; no thickness, pocket depth, units or drawing standard |
 | part-08 | Drive shaft | No body diameter, thread depth, thread class, finish or datum B; every length has a tolerance |
 | spoiled-page | Mounting plate, same as part-01 | None, but four callouts can't be read for sure |
-| template-page | Plate with a cut corner and a blind hole | Title block with the sample text of a CAD template; no units or projection symbol; wrong scale; a repeated angle |
+| template-page | Plate with a cut corner and a blind hole | Title block with the sample text of a CAD template; no units, drawing standard or projection symbol; wrong scale; a repeated angle |
 
 `parts/` holds a DXF, a PDF and a STEP model of each part, the spoiled page as a PDF, and the template page as a DXF and a PDF.
 The scripts are tested on the DXF files. The PDFs and models are there for testing a whole review.

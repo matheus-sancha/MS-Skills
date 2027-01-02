@@ -20,10 +20,10 @@ The engineer never sees the numbers in these tables. In `rule` and `not_run`, na
 | 10 | Thread standard, pitch and class | Minor |
 | 11 | Surface finish: a general one, and one of its own on fits and seals | Minor |
 | 12 | Edge condition: break or deburr, with a limit | Minor |
-| 13 | Inside corner radii, also at the shoulders of a shaft | Minor. Serious in a deep pocket |
+| 13 | Inside corner radii, also at the shoulders of a shaft. Between the floor and the walls of a pocket or slot, only when rule 5 finds it deep, and then minor | Minor. Serious in a deep pocket |
 | 14 | Whether sizes apply before or after a heat treatment or coating. Only when the drawing calls for one | Minor. Serious when a fit depends on it |
 | 15 | The drawing standard, with its year. Tornincasa, *Technical Drawing for Product Design* (Springer, 2021), section 4.6 | Minor. Serious when the drawing has tolerance frames and names no standard: a missing year alone is minor |
-| 16 | First- or third-angle symbol | Minor. Serious with several views of a part that no plane cuts into two mirror halves: read in the other projection, they give its mirror image |
+| 16 | First- or third-angle symbol | Minor. Serious when no plane cuts the part into two mirror halves and nothing in the views, such as a hidden line, settles the projection: its mirror image could be made. With one view it isn't needed |
 | 17 | Part number, revision and scale | Minor. Also minor: a scale that contradicts the views, when every size is written out |
 
 - Go feature by feature through the views for lines 2, 3 and 5. For each one, name the size, the position along each axis, and the depth. A missing one shows only when you look for it.
@@ -40,7 +40,7 @@ These two are minor, whatever lines 3 and 4 say:
 
 A filled-in title block is no proof: CAD programs start a sheet with sample text. Signs are a field that repeats its own label ("Title", "Name", "DN"), a number such as "ST1", a pattern such as "YYYY-MM-DD", or a sample person. FreeCAD's sample sheet also fills in a stainless steel number, ISO 2768-m and 1:1, which look real.
 
-When **one** field is clearly sample text, every field may be. Step 4 then asks once whether the material, the general tolerance and the scale are real. Until the engineer confirms the material, it counts as not stated: serious, with `"sure": false`. The sample fields themselves are one minor gap, on line 17.
+When **one** field is clearly sample text, every field may be. Step 4 then asks once whether the material, the general tolerance and the scale are real. Until the engineer confirms the material, it counts as not stated: serious, with `"sure": false`. When the engineer says that they are the template's, the material and the general tolerance are missing for certain (lines 1 and 4). The sample fields themselves are one minor gap, on line 17.
 
 ## Sizes that repeat or contradict
 

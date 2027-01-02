@@ -9,6 +9,9 @@ from common import grown, ink_of  # noqa: E402
 
 CELLS = 400  # along the longer side of a sheet
 GAP = 0.004  # of the sheet's longer side: what a comment leaves free around a callout
+ROOM = (
+    40  # cells: a smaller closed space is the inside of a letter or an arrow, a larger one is a view or a table's cell
+)
 ACROSS = 15  # so many cells inside a view, more than its callout asks for, and a line goes across it
 
 
@@ -19,7 +22,7 @@ class Paper:
         self.cell = max(1, round(self.long / CELLS))
         self.columns, self.rows = -(-self.width // self.cell), -(-self.height // self.cell)
         self.cells = self.read_ink(picture)
-        self.open = self.find_open_paper()
+        self.open, self.rooms = self.find_open_paper()
         self.gap = GAP * self.long
         self.depths = {}
 
@@ -38,8 +41,11 @@ class Paper:
         return cells
 
     def find_open_paper(self):
-        """1 for each cell in the largest stretch of empty ones: the paper around the views, not inside an outline."""
-        seen, largest = bytearray(self.cells), []
+        """1 for each cell in the largest stretch of empty ones: the paper around the views, not inside an outline.
+
+        And 1 for each cell in another stretch that isn't tiny: the inside of an outline.
+        """
+        seen, largest, rooms = bytearray(self.cells), [], bytearray(len(self.cells))
         for start in range(len(seen)):
             if seen[start]:
                 continue
@@ -56,12 +62,15 @@ class Paper:
                     if 0 <= next_cell < len(seen) and not seen[next_cell]:
                         seen[next_cell] = 1
                         stretch.append(next_cell)
+            if len(stretch) >= ROOM:
+                for cell in stretch:
+                    rooms[cell] = 1
             if len(stretch) > len(largest):
                 largest = stretch
         found = bytearray(len(seen))
         for cell in largest:
-            found[cell] = 1
-        return found
+            found[cell], rooms[cell] = 1, 0
+        return found, rooms
 
     def cells_in(self, box):
         left, top = max(0, int(box[0] // self.cell)), max(0, int(box[1] // self.cell))
@@ -106,10 +115,18 @@ class Paper:
                         nearest = min(nearest, math.hypot(max(left - column - 1, column - right, 0), down))
         return nearest
 
-    def inside(self, line, callout):
-        """How many cells of a line to this callout are not on open paper."""
-        return sum(not self.open[cell] for cell in self.along(line, self.beside(callout)))
+    def crosses(self, line, callout):
+        """Does a line from a comment to its callout go across a view or table?
 
-    def crosses(self, inside, callout):
-        """Does a line with so many cells `inside` go across a view or table, where a shorter way in was there?"""
+        It does when it goes in and comes out again, or goes much further in than the shortest way to the callout.
+        """
+        inside, step = 0, 0  # steps: 1 on open paper, 2 then in an outline. Then open paper again: it came out
+        for cell in self.along(line, self.beside(callout)):
+            inside += not self.open[cell]
+            if self.open[cell]:
+                if step == 2:
+                    return True
+                step = 1
+            elif self.rooms[cell] and step:
+                step = 2
         return inside > ACROSS and inside > ACROSS + self.depth(callout)

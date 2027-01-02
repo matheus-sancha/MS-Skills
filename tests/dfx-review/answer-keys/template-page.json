@@ -154,7 +154,7 @@
     {
       "kind": "projection symbol missing",
       "where": "title block",
-      "why": "The cut corner and the blind hole leave the part without a plane of symmetry, so the other projection gives its mirror image (serious)",
+      "why": "No plane cuts the part into two mirror halves, but the dashed blind hole and the full line of the cut corner in the side view settle the projection: third angle (minor)",
       "needs_model": false
     },
     {
