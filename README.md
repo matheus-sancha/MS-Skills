@@ -252,7 +252,8 @@ MS-Skills/
 
 A skill is a folder containing `SKILL.md`. Where needed, it also holds UPPERCASE
 sibling files that the agent reads only when a step calls for them, and a
-`scripts/` folder of standard-library Python that the agent runs.
+`scripts/` folder of standard-library Python that the agent runs. The one
+exception is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Authoring skills
 

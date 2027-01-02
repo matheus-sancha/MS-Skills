@@ -2,7 +2,7 @@
 
 **Severity.** Serious: the part can't be made, checked or fitted as drawn. Costly: it can be made, but at needless cost. Minor: worth fixing. Note: for information.
 
-In `rule`, name the line, rule or clause, and its source where the table gives one. The rest is general guidance: call it that. State every rule in your own words.
+The engineer never sees the numbers in these tables. In `rule` and `not_run`, name the check in words and give its source: "Thread depth against its diameter (Machinery's Handbook, 29th edition, p. 2021)", "Positions are located by basic dimensions (ASME Y14.5-2018, 10.2)", "Material is stated (general guidance)". Without a source in the table, it is general guidance. State every rule in your own words.
 
 ## What the drawing must state
 
@@ -29,7 +29,7 @@ In `rule`, name the line, rule or clause, and its source where the table gives o
 - Go feature by feature through the views for lines 2, 3 and 5. For each one, name the size, the position along each axis, and the depth. A missing one shows only when you look for it.
 - Put gaps on lines 12, 16 and 17 in **one** minor finding.
 - One gap is one finding, also when many sizes share it, such as a missing general tolerance.
-- When a fit has no finish of its own and the general one is too rough for it, line 11 and rule 3 are one finding that names both.
+- When a fit has no finish of its own and the general one is too rough for it, line 11 and the script's finding on its roughness are one finding.
 
 These two are minor, whatever lines 3 and 4 say:
 
@@ -76,7 +76,7 @@ These are generic limits, from shop and tool-maker guides unless a source is giv
 | 18 | Turned wall under 0.5 mm, or outside groove under 1.2 mm wide or over 24 mm deep | Costly. An inside groove: note |
 | – | Thread cut up to a shoulder without a relief groove (same book, p. 1174) | Minor |
 
-- A blind thread needs its own depth (line 5). When only the depth of its tapping hole is missing, list rule 12 in `not_run`.
+- A blind thread needs its own depth (line 5). When only the depth of its tapping hole is missing, rules 7 and 12 both go in `not_run`.
 - When a size that a rule needs is missing, the missing size is the finding, and the rule goes in `not_run`.
 
 ## Checks that need a 3D model
@@ -84,7 +84,7 @@ These are generic limits, from shop and tool-maker guides unless a source is giv
 List each one in `not_run`, by name. The reason is that there is no 3D model or, when the user gave one, that this version doesn't measure it yet.
 
 - Sizes of the drawing against the model
-- Rule 4: wall thickness
-- Rule 10: drill entry and exit, and holes that cross
-- Rule 14: tool access and undercuts
-- Rule 15: number of setups
+- Wall thickness
+- Drill entry and exit, and holes that cross
+- Tool access and undercuts
+- Number of setups

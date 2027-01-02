@@ -53,7 +53,8 @@ done < <(find "$REPO_ROOT/skills" -name "SKILL.md" | sort)
 
 # Everything under skills/ installs as a live skill, so a skill holds only
 # SKILL.md, UPPERCASE reference files next to it, and a flat scripts/ folder of
-# standard-library Python: no dependency manifest. __pycache__ is Python's own
+# standard-library Python (CONTRIBUTING.md names the one exception): no dependency
+# manifest. __pycache__ is Python's own
 # output from a local run (and git-ignored), so it is skipped.
 echo "Checking: skill file layout"
 while IFS= read -r path; do

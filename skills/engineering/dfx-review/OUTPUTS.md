@@ -13,7 +13,7 @@ See what this session has before asking, with commands that only look. Offer a r
 | Nothing more | The summary stays the result | – | – |
 
 - **A DXF has no page to draw on**, and a picture that another program makes of it can lose texts. Leave both PDFs out, and say: "With the PDF of the same drawing I can make a report and a marked-up drawing." When it comes, check that it shows the same sizes and notes, and find every `place` again on it.
-- **A tool is missing**: say which outputs that rules out, and install nothing. When no output is left, skip the question and give the findings as text: for each one its number, severity, title, where, why, fix, rule and how sure, in the order of the report, then everything in `not_run` with its reason, and the limits used.
+- **A tool is missing**: say which outputs that rules out, and install nothing. When no output is left, skip the question, and give the findings as text inside the summary, as step 5 says.
 
 ## The question
 
@@ -29,7 +29,7 @@ When nobody answers, make nothing.
              "verdict": "Not ready for a shop: the lengths contradict each other, and there is no material.", "open": ["Is the 40 deep thread intended?"]}
    ```
    `open` holds every question without an answer, costly items included.
-2. Add a finding for each callout that couldn't be read for certain, also when an answer settled it: `"title": "Can't be read for certain: bore tolerance"`, `"severity": "serious"`, what makes it unclear in `why`, and a corrected export as the `fix`.
+2. Add a finding for each callout that couldn't be read for certain, also when an answer settled it: `"title": "Can't be read for certain: bore tolerance"`, `"severity": "serious"`, what makes it unclear in `why`, a corrected export as the `fix`, `"rule": "Every callout can be read in one way only (general guidance)"`, and `"sure": true`: the value isn't certain, but the fault is.
 3. Give every finding a `place`. For something missing, that is where a reader would look for it: the view of the feature without a size, the note that lacks the depth, the title block. A finding about several features takes a list of places.
 4. Read each `title` and `fix` as the comment it becomes: it stands alone beside the callout, so the title says what is wrong in under ten words.
 
@@ -37,6 +37,7 @@ _Done when_: `about` is complete, and every finding has a place.
 
 ## Save and hand over
 
-- Save under a new name, such as `<the drawing's name> - DFx report.pdf`, where this app hands files to the user. In a session on the user's computer, that is a new folder `DFx review` in the folder that the session works in. Never write over a file that exists, and never into the original.
+- Name them `<name> - DFx report.pdf` and `<name> - DFx marked-up drawing.pdf`. `<name>` is the file name of the drawing without its folder and extension, never the title or number in its title block. The quoting rule in SKILL.md holds for this path too.
+- Save them where this app hands files to the user. In a session on the user's computer, that is a new folder `DFx review` in the folder that the session works in. Never write over a file that exists, and never into the original.
 - Hand over only what was picked. Everything else stays in the temporary folder.
-- Say in a line or two what each file holds, and what the last check couldn't settle.
+- Say in a line or two what each file holds, and what the last check couldn't settle. The marked-up drawing doesn't show what wasn't checked: without the report, list that in this message.

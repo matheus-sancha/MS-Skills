@@ -11,7 +11,7 @@ This repo is the `ms-skills` plugin: a library of short Markdown skills. These r
 
 Everything under `skills/` installs as a live skill. Only `SKILL.md`, its UPPERCASE reference files and, where the skill runs code, a flat `scripts/` folder of standard-library Python go there.
 
-- No code dependencies: no dependency manifest (`requirements.txt`, `pyproject.toml`, `package.json`, `setup.py`), no third-party packages, no build output.
+- No code dependencies: no dependency manifest (`requirements.txt`, `pyproject.toml`, `package.json`, `setup.py`), no third-party packages, no build output. The one exception, approved by the owner: `skills/engineering/dfx-review/scripts/draw_pages.py` may import `pypdf` and `reportlab` when they are already there. It installs nothing, and every other script stays standard library only.
 - Tests for a skill's scripts live outside `skills/`, in `tests/<skill-name>/`.
 - Engine code belongs in its own repo. The `visualize` skill's engine lives in `matheus-sancha/MS-Visualize`.
 

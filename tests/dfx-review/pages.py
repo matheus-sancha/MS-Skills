@@ -126,7 +126,9 @@ def draw(page, sheets):
         kind = next(iter(drawn))
         numbers = [number * scale for number in drawn[kind]] if isinstance(drawn[kind], list) else []
         if kind == "line":
-            canvas.line(*numbers, 80)
+            x, y, to_x, to_y = numbers
+            for aside in (0, 1, -1):  # as wide as pdftoppm shows a thin line with its soft edges
+                canvas.line(x + aside, y, to_x + aside, to_y, 80)
         elif kind == "box":
             canvas.fill(numbers, 255)
             canvas.outline(*numbers, 80)

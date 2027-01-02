@@ -31,7 +31,7 @@ The drawings are clean and one script made them all, so results on them are a be
 ## The pages
 
 `test_pages.py` draws each part's sheet from its DXF, asks for a finding about every callout on it, and checks the layout and the finished pages.
-One test follows `PAGES.md` to the letter on part-06, upright and turned. It needs `pdftoppm`, `pypdf`, `reportlab` and the DejaVu fonts, and is skipped without them, as in CI. Run it after a change to `PAGES.md`.
+It also holds what `draw_pages.py` may keep of a page, and which libraries it may find. Two tests need `pdftoppm`, `pypdf`, `reportlab` and the DejaVu fonts, and are skipped without them, as in CI. One of them follows `PAGES.md` to the letter on part-06, upright and turned. Run them after a change to `PAGES.md` or `draw_pages.py`.
 
 Before a release, make both PDFs from a real review of each part, run `check_pages.py` and look at every page.
 

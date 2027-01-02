@@ -2,9 +2,11 @@
 
 import copy
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from importlib.util import find_spec
 from pathlib import Path
@@ -19,11 +21,17 @@ DEJAVU = Path("/usr/share/fonts/truetype/dejavu")
 TOOLS = (
     all(map(find_spec, ("pypdf", "reportlab"))) and shutil.which("pdftoppm") and (DEJAVU / "DejaVuSans.ttf").exists()
 )
+NO_TOOLS = "needs pdftoppm, pypdf, reportlab and the DejaVu fonts"
 
 
 def finding(title="No depth", severity="serious", place=(0.3, 0.3, 0.4, 0.32), **more):
     place = list(place) if isinstance(place, tuple) else place
-    texts = {"rule": "Line 5", "where": "pocket", "why": "Nobody can make it.", "fix": "Add the depth."}
+    texts = {
+        "rule": "Depth is stated (general guidance)",
+        "where": "pocket",
+        "why": "Nobody can make it.",
+        "fix": "Add the depth.",
+    }
     return {"title": title, "severity": severity, **texts, "sure": True, "place": place, **more}
 
 
@@ -61,6 +69,7 @@ class PagesCase(ScriptCase):
         return command
 
     def lay_out(self, review, *sheets, **fonts):
+        self.script = "lay_out_pages.py"
         return self.read(*self.command(review, sheets or [self.sheet((0.3, 0.3, 0.4, 0.32))], **fonts))
 
     def check(self, layout, sheets, **finished):
@@ -139,7 +148,7 @@ class Layout(PagesCase):
     def test_the_report_opens_with_the_whole_marked_up_drawing_and_says_all_of_it(self):
         reason = "there is no 3D model"
         doubtful = finding("A doubtful one", sure=False)
-        found = self.lay_out(self.review(doubtful, not_run=[{"check": "Rule 4: wall thickness", "reason": reason}]))
+        found = self.lay_out(self.review(doubtful, not_run=[{"check": "Wall thickness", "reason": reason}]))
         [picture] = [drawn for drawn in found["report"][0]["draw"] if "picture" in drawn]
         self.assertEqual((picture["marked"], picture["crop"]), (True, [0, 0, 1, 1]))
         said = joined(found["report"])
@@ -148,7 +157,7 @@ class Layout(PagesCase):
             ABOUT["standard"],
             ABOUT["verdict"],
             *ABOUT["open"],
-            f"Rule 4: wall thickness: {reason}",
+            f"Wall thickness: {reason}",
         )
         for text in (
             *wanted,
@@ -156,7 +165,7 @@ class Layout(PagesCase):
             "Nobody can make it.",
             "Fix:",
             "Add the depth.",
-            "Line 5",
+            "Depth is stated (general guidance)",
             "How sure: not certain",
         ):
             self.assertIn(text, said)
@@ -172,6 +181,97 @@ class Layout(PagesCase):
         self.assertEqual([box["sheet"] for box in found["findings"][0]["boxes"]], [1, 2])
         self.assertEqual([page["sheet"] for page in found["marked"]], [1, 2])
         self.assertEqual(self.check(found, [sheet, sheet])["problems"], [])
+
+    def test_every_place_has_its_highlight_and_number_and_the_report_says_which_have_no_crop(self):
+        places = [[0.05 + 0.3 * (at % 3), 0.1 + 0.2 * (at // 3), 0.11 + 0.3 * (at % 3), 0.12 + 0.2 * (at // 3)] for at in range(12)]  # fmt: skip
+        sheet = self.sheet(*places)
+        found = self.lay_out(self.review(finding(place=places)), sheet)
+        [entry], [page] = found["findings"], found["marked"]
+        self.assertEqual((found["problems"], self.check(found, [sheet])["problems"]), ([], []))
+        self.assertEqual(sum("mark" in drawn for drawn in page["draw"]), 12)
+        self.assertEqual(sum(drawn.get("text") == "1" for drawn in page["draw"]), 12)
+        reached = {tuple(place) for place in places for box in entry["boxes"] if overlap(place, self.end(box))}
+        self.assertEqual(len(reached), 12)
+        self.assertEqual(len(entry["crops"]), 3)
+        hidden = [p for p in places if not any(c["box"][0] < p[0] and p[2] < c["box"][2] and c["box"][1] < p[1] and p[3] < c["box"][3] for c in entry["crops"])]  # fmt: skip
+        self.assertGreater(len(hidden), 1)
+        said = f"Also at {len(hidden)} more places, each with a 1 on the marked-up drawing."
+        self.assertIn(said, joined(found["report"]))
+        for page in found["report"]:
+            page["draw"] = [drawn for drawn in page["draw"] if drawn.get("text") != said]
+        self.assertEqual(
+            self.check(found, [sheet])["problems"],
+            [f"finding 1 has {len(hidden)} places in no crop, and the report doesn't say so"],
+        )
+
+    def end(self, box):
+        """The last point of a comment's line, as a small box in fractions."""
+        x, y = box["line"][2] / WIDE, box["line"][3] / HIGH
+        return [x - 0.003, y - 0.003, x + 0.003, y + 0.003]
+
+    def test_a_number_without_room_at_one_place_is_said(self):
+        places = [[0.3, 0.3, 0.4, 0.32], [0.7, 0.7, 0.8, 0.72]]
+        review = self.review(finding(place=places), keep_clear=[[0.2, 0, 1, 1]])
+        self.assertIn("no room for its number at each place", " ".join(self.lay_out(review)["problems"]))
+
+    def test_a_line_ends_where_no_neighbour_can_claim_it(self):
+        first, second = [0.3, 0.3, 0.37, 0.328], [0.3, 0.328, 0.39, 0.356]  # two frames that share a border
+        sheet = self.sheet(first, second)
+        found = self.lay_out(self.review(finding(place=first), finding(place=second)), sheet)
+        self.assertEqual((found["problems"], self.check(found, [sheet])["problems"]), ([], []))
+        for entry, side in zip(found["findings"], (-1, 1)):
+            [box] = entry["boxes"]
+            self.assertGreater(side * (box["line"][3] - 0.328 * HIGH), 6, entry)
+        below = self.review(finding(place=first), finding(place=second), keep_clear=[[0, 0, 1, 0.37]])
+        [end] = [entry["boxes"][0]["line"][3] for entry in self.lay_out(below, sheet)["findings"][:1]]
+        self.assertGreater(0.328 * HIGH - end, 11)  # the lowest third of the frame is too near the other one
+
+    def test_a_comment_without_room_may_choose_its_spot_first(self):
+        place = [0.6, 0.84, 0.84, 0.92]  # three comments on one corner of the sheet
+        sheet = self.sheet(place)
+        sheet.outline(952, 938, 1580, 1111)
+        findings = [
+            finding("Units are not stated", place=place, fix="Add the units to the title block."),
+            finding("Drawing standard is not named", place=place, fix="Name the standard and its year, such as this."),
+            finding(
+                "Edge condition, projection symbol, part number, revision and scale are missing",
+                "minor",
+                place,
+                fix="Add an edge note with a limit, the symbol, a part number, a revision and the scale.",
+            ),
+        ]
+        found = self.lay_out(self.review(*findings, keep_clear=[[0, 0, 0.55, 1], [0.55, 0, 1, 0.55]]), sheet)
+        for text in ("Add the units", "Name the", "Add an edge"):  # the fixes, which go when a comment has no room
+            self.assertIn(text, joined(found["marked"]))
+
+    def test_a_line_goes_around_a_view_when_it_can(self):
+        place = [0.756, 0.5, 0.8, 0.52]
+        sheet = self.sheet(place)
+        sheet.outline(900, 300, 1200, 800)
+        clear = [[0.75, 0.1, 1, 1], [0.3, 0.75, 1, 1]]  # leaves the left of the view, and the top of the sheet
+        [entry] = self.lay_out(self.review(finding(place=place), keep_clear=clear), sheet)["findings"]
+        x, y = entry["boxes"][0]["line"][:2]
+        self.assertTrue(y < 120 and x > 1200, entry)
+
+    def test_a_marked_view_does_not_block_the_callouts_in_it(self):
+        view, inner = [0.2, 0.2, 0.6, 0.6], [0.35, 0.4, 0.42, 0.42]
+        sheet = self.sheet(inner)
+        sheet.outline(0.2 * WIDE, 0.2 * HIGH, 0.6 * WIDE, 0.6 * HIGH)
+        found = self.lay_out(self.review(finding(place=view), finding(place=inner)), sheet)
+        self.assertEqual((found["problems"], self.check(found, [sheet])["problems"]), ([], []))
+        self.assertEqual([entry["comment"] for entry in found["findings"]], [True, True])
+
+    def test_the_report_shows_the_original_in_its_crops_and_names_each_sheet(self):
+        sheet = self.sheet((0.3, 0.3, 0.4, 0.32))
+        places = [[0.3, 0.3, 0.4, 0.32], [0.3, 0.3, 0.4, 0.32, 2]]
+        for units, paper in (("mm", (595, 842)), ("inch", (612, 792))):
+            pages = self.lay_out({**self.review(finding(place=places)), "units": units}, sheet, sheet)["report"]
+            first, second, *rest = [(page["width"], page["height"]) for page in pages]
+            self.assertEqual((first, second, set(rest)), (paper[::-1], paper[::-1], {paper}))  # the sheets lie down
+            pictures = [(at > 1, drawn["marked"], drawn["picture"]) for at, page in enumerate(pages) for drawn in page["draw"] if "picture" in drawn]  # fmt: skip
+            self.assertEqual(pictures, [(False, True, 1), (False, True, 2), (True, False, 1), (True, False, 2)])
+            for number in (1, 2):
+                self.assertIn(f"Design review: Plate, sheet {number}", joined([pages[number - 1]]))
 
     def test_what_can_not_be_shown_as_it_should_is_said(self):
         unsure = {"feature": "bore", "unsure": True, "place": [0.3, 0.6, 0.4, 0.62]}
@@ -240,6 +340,9 @@ class Layout(PagesCase):
             ({**review, "about": {**ABOUT, "limits": " "}}, '"about"'),
             ({**review, "units": None}, '"units"'),
             (self.review(*[finding()] * 201), "more findings"),
+            (self.review(*[finding(place=[[0.1, 0.1, 0.2, 0.2]] * 41)] * 5), "more places"),
+            (self.review(not_run=[{"check": "Wall thickness", "reason": " "}]), 'the "reason" why'),
+            (self.review(not_run=[{"reason": "no model"}]), 'needs a "check"'),
         ):
             with self.subTest(words):
                 self.assertIn(words, self.error(*self.command(changed, [sheet])))
@@ -295,12 +398,18 @@ class Check(PagesCase):
             ({"box": grown(other, -5)}, "covers comment"),
             ({"line": [*line[:2], far[0], far[1]]}, "doesn't lead from it to its callout"),
             ({"line": [5, 5, *line[2:]]}, "doesn't lead from it to its callout"),
-            ({"box": [500, 800, 600, 900], "line": [550, 800, 550, 0.32 * HIGH]}, "passes through another callout"),
+            (
+                {"box": [500, 800, 600, 900], "line": [550, 800, 550, 0.32 * HIGH]},
+                "passes through the callout of comment 2",
+            ),
         ):
             with self.subTest(words):
                 layout = copy.deepcopy(self.good)
                 layout["findings"][0]["boxes"][0].update(change)
                 self.assertIn(words, " ".join(self.problems(layout)))
+        layout = copy.deepcopy(self.good)
+        layout["findings"][0]["crops"][0]["box"][0] = 0.35  # its callout starts at 0.3
+        self.assertEqual(self.problems(layout), ["finding 1 has 1 places in no crop, and the report doesn't say so"])
         layout = copy.deepcopy(self.good)
         layout["findings"][0].update(boxes=[], crops=[])
         self.assertEqual(len(self.problems(layout)), 2)
@@ -315,7 +424,29 @@ class Check(PagesCase):
         x, top = mine["line"][2], 0.32 * HIGH
         mine.update(box=[x - 20, 500, x + 20, 540], line=[x, 500, x, top])
         other.update(box=[x - 20, 400, x + 20, 440], line=None)
-        self.assertEqual(self.problems(layout), ["the line of comment 1 on sheet 1 passes through comment 2"])
+        self.assertEqual(self.problems(layout), ["the line of comment 1 on sheet 1 touches comment 2"])
+        other.update(box=[x + 1, 400, x + 41, 440])  # only its corner
+        self.assertEqual(self.problems(layout), ["the line of comment 1 on sheet 1 touches comment 2"])
+
+    def test_lines_that_can_be_mistaken_for_each_other(self):
+        place, below = [480, 339, 640, 362], [480, 362, 640, 385]
+        for own, mine, other, words in (
+            (below, [470, 300, 560, 339], [720, 440, 640, 375], []),
+            (below, [700, 500, 640, 350], [700, 300, 640, 375], ["touches the line of comment 1"]),
+            (below, [700, 300, 640, 361], [700, 420, 640, 378], ["ends where it could mean the callout of comment 2"]),
+        ):
+            with self.subTest(words):
+                layout = copy.deepcopy(self.good)
+                for entry, callout, line in zip(layout["findings"], (place, own), (mine, other)):
+                    x, y = line[:2]
+                    away = -1 if x < line[2] else 1
+                    entry["boxes"] = [{"sheet": 1, "box": sorted([x, x + away * 9])[:1] + [y - 4] + sorted([x, x + away * 9])[1:] + [y + 4], "line": line}]  # fmt: skip
+                    entry["places"] = [{"sheet": 1, "box": callout}]
+                    entry["crops"] = [{"sheet": 1, "box": [0, 0, 1, 1]}]
+                found = [problem for problem in self.problems(layout) if "line" in problem]
+                self.assertEqual(len(found), len(words), found)
+                for problem, wanted in zip(found, words):
+                    self.assertIn(wanted, problem)
 
     def test_a_badly_drawn_page(self):
         def spoil(canvas, box, shade):
@@ -343,6 +474,19 @@ class Check(PagesCase):
         empty = [Canvas(*page.picture()[:2]) for page in self.report]
         self.assertIn("a picture of sheet 1 isn't there", " ".join(self.problems(report=empty)))
 
+    def test_a_steep_line_is_not_taken_for_a_stray_one(self):
+        layout = copy.deepcopy(self.good)
+        next(drawn for drawn in layout["marked"][0]["draw"] if "line" in drawn)["line"] = [500, 500, 507, 600]
+        self.assertEqual(self.problems(layout, marked=[draw(layout["marked"][0], self.sheets)]), [])
+
+    def test_a_dark_sheet_is_not_passed_in_silence(self):
+        dark = [
+            Canvas(sheet.width, sheet.height, bytes(255 - shade for shade in sheet.pixels)) for sheet in self.sheets
+        ]
+        layout = self.lay_out(self.review(finding()), *dark)
+        problems = self.check(layout, dark, marked=[draw(page, dark) for page in layout["marked"]])["problems"]
+        self.assertEqual(problems, ["marked, page 1: the sheet is dark, so whether its ink still shows wasn't checked"])
+
     def test_a_layout_of_something_else_is_refused(self):
         self.script = "check_pages.py"
         sheets = self.write(pgm(self.sheets[0].picture()), "sheets.pgm")
@@ -354,19 +498,58 @@ def grown(box, by):
     return [box[0] - by, box[1] - by, box[2] + by, box[3] + by]
 
 
-class Guide(PagesCase):
-    """PAGES.md, followed to the letter on the PDF of an invented part."""
+class Draw(PagesCase):
+    """draw_pages.py, and PAGES.md followed to the letter on the PDF of an invented part."""
 
+    script = "draw_pages.py"
     guide = (SCRIPTS.parent / "PAGES.md").read_text(encoding="utf-8")
 
-    def test_the_guide_covers_everything_that_a_layout_draws(self):
-        code = re.search(r"```python\n(.*?)```", self.guide, re.DOTALL)[1]
-        compile(code, "draw_pages.py", "exec")
+    def test_it_draws_everything_that_a_layout_has(self):
+        code = (SCRIPTS / "draw_pages.py").read_text(encoding="utf-8")
         found = self.lay_out(self.review(finding()))
         kinds = {next(iter(drawn)) for page in found["marked"] + found["report"] for drawn in page["draw"]}
         self.assertEqual(set(re.findall(r'if "(\w+)" in part:', code)) - {"colour"}, kinds)
 
-    @skipUnless(TOOLS, "needs pdftoppm, pypdf, reportlab and the DejaVu fonts")
+    def check_tools(self, *options, **environment):
+        command = [sys.executable, *options, str(SCRIPTS / "draw_pages.py"), "check"]
+        environment = {**os.environ, **environment}
+        result = subprocess.run(command, cwd=self.folder, capture_output=True, text=True, timeout=60, env=environment)
+        self.assertEqual(result.stderr, "")
+        return result.returncode, json.loads(result.stdout)
+
+    def test_a_missing_library_is_said_without_a_trace(self):
+        code, found = self.check_tools("-S", PYTHONPATH="")  # without the folder that holds installed libraries
+        self.assertEqual((code, list(found)), (1, ["error"]))
+        self.assertRegex(found["error"], r"^pypdf isn't here, so the report and the marked-up drawing can't be made")
+
+    def test_no_library_comes_from_the_folder_it_runs_in(self):
+        for name in ("pypdf", "reportlab", "PIL", "reportlab_settings"):
+            self.write(f"open({str(self.folder / 'ran')!r}, 'w')", f"{name}.py")
+        for path in ("", str(self.folder), f"{self.folder}/."):
+            self.check_tools(PYTHONPATH=path)
+            self.assertFalse((self.folder / "ran").exists(), path)
+        code, _ = self.check_tools("-S", PYTHONPATH=str(self.folder))
+        self.assertEqual((code, (self.folder / "ran").exists()), (1, False))
+
+    @skipUnless(TOOLS, NO_TOOLS)
+    def test_wrong_input_gives_a_reason(self):
+        fonts = ["--font", DEJAVU / "DejaVuSans.ttf", "--bold", DEJAVU / "DejaVuSans-Bold.ttf"]
+        drawing = SUITE / "parts/part-06.pdf"
+        self.write('{"marked": [], "report": [{"draw": [{"picture": 1}]}]}', "layout.json")
+        for command, words in (
+            (["other", self.folder, drawing, *fonts], "wrong command"),
+            (["marked", self.folder, *fonts], "wrong command"),
+            (["report", self.folder, drawing, *fonts], "wrong command"),
+            (["marked", self.folder, drawing], "wrong command"),
+            (["marked", self.folder, drawing, *fonts], "has 1 pages, and the layout has 0 sheets"),
+            (["report", self.folder, *fonts], "a picture of each sheet: original-1.png"),
+            (["report", self.folder / "other", *fonts], "No such file"),
+        ):
+            with self.subTest(words):
+                self.assertIn(words, self.error(*command))
+        self.assertEqual([path.name for path in self.folder.iterdir()], ["layout.json"])
+
+    @skipUnless(TOOLS, NO_TOOLS)
     def test_the_commands_make_pages_that_pass(self):
         for turn, place in (
             (0, [0.5714, 0.4822, 0.6914, 0.4982]),
@@ -379,25 +562,54 @@ class Guide(PagesCase):
                 self.folder.mkdir()
                 self.follow(turn, place)
 
+    def hostile_notes(self, writer):
+        """A page's own action and file, and notes that run a script, open an address or carry a file."""
+        from pypdf.generic import (
+            ArrayObject,
+            DictionaryObject,
+            NameObject,
+            NumberObject,
+            StreamObject,
+            TextStringObject,
+        )
+
+        def made(**entries):
+            return DictionaryObject({NameObject(f"/{key}"): value for key, value in entries.items()})
+
+        script = made(S=NameObject("/JavaScript"), JS=TextStringObject("SCRIPT-1"))
+        content = StreamObject()
+        content.set_data(b"CARGO")
+        content[NameObject("/Type")] = NameObject("/EmbeddedFile")
+        cargo = writer._add_object(made(Type=NameObject("/Filespec"), EF=made(F=writer._add_object(content))))
+        address = made(S=NameObject("/URI"), URI=TextStringObject("http://example.com/seen"))
+        notes, box = [], ArrayObject([NumberObject(number) for number in (30, 40, 50, 60)])
+        for kind, more in (
+            ("Link", {"A": script, "PA": address}),
+            ("FileAttachment", {"FS": cargo}),
+            ("3D", {"3DD": cargo, "3DA": made(A=NameObject("/PO"))}),
+            ("RichMedia", {"RichMediaContent": made(Assets=cargo)}),
+            ("Screen", {"A": script}),
+            ("Square", {"AA": made(E=script), "AF": ArrayObject([cargo]), "C": ArrayObject([NumberObject(0)])}),
+        ):
+            notes.append(writer._add_object(made(Type=NameObject("/Annot"), Subtype=NameObject(f"/{kind}"), Rect=box, **more)))  # fmt: skip
+        window = made(Type=NameObject("/Annot"), Subtype=NameObject("/Popup"), Rect=box, Parent=notes[1])
+        sheet = writer.pages[0]
+        sheet[NameObject("/Annots")] = ArrayObject([*notes, writer._add_object(window)])
+        sheet[NameObject("/AA")] = made(O=script)
+        sheet[NameObject("/AF")] = ArrayObject([cargo])
+
     def follow(self, turn, place):
         from pypdf import PdfReader, PdfWriter
-        from pypdf.generic import ArrayObject, DictionaryObject, NameObject, RectangleObject, TextStringObject
 
-        script = DictionaryObject(
-            {NameObject("/S"): NameObject("/JavaScript"), NameObject("/JS"): TextStringObject("1")}
-        )
-        note = {"/Type": NameObject("/Annot"), "/Subtype": NameObject("/Link"), "/Rect": RectangleObject([0, 0, 9, 9]), "/A": script}  # fmt: skip
-        note = DictionaryObject({NameObject(key): value for key, value in note.items()})
         source = PdfWriter(clone_from=SUITE / "parts/part-06.pdf")
-        source.pages[0][NameObject("/AA")] = DictionaryObject({NameObject("/O"): script})
-        source.pages[0][NameObject("/Annots")] = ArrayObject([note])
+        self.hostile_notes(source)
         source.pages[0].rotate(turn)  # and the places turn with the sheet
         drawing = self.folder / "it's $(touch ran).pdf"
         source.write(drawing)
         before = drawing.read_bytes()
         hostile = finding("Thread of ⌀8 too deep", place=place, why="(Tj) ET </script><b>&amp;")
         self.write(json.dumps(self.review(hostile)), "review.json")
-        first, *commands = re.findall(r"```sh\n(.*?)```", self.guide, re.DOTALL)
+        _, *commands = re.findall(r"```sh\n(.*?)```", self.guide, re.DOTALL)
         names = {
             "<skill folder>": SCRIPTS.parent, "<temporary folder>": self.folder, "<drawing.pdf>": str(drawing).replace("'", r"'\''"),
             "<font.ttf>": DEJAVU / "DejaVuSans.ttf", "<bold.ttf>": DEJAVU / "DejaVuSans-Bold.ttf",
@@ -407,12 +619,32 @@ class Guide(PagesCase):
         command = ["bash", "-ec", "".join(commands)]
         result = subprocess.run(command, cwd=self.folder, capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('"problems": []', result.stdout)
         self.assertEqual(drawing.read_bytes(), before)
         self.assertFalse((self.folder / "ran").exists())
+
+        marked_says, report_says, checked = [json.loads(line) for line in result.stdout.split("\n") if line[:1] == "{"]
+        corner = {0: (3, 94), 90: (6, 3), 180: (97, 6), 270: (94, 97)}[turn]  # of the sheet as it is shown
+        for said, kind in zip(marked_says["left_out"], ("an attached file", "a 3D model", "rich media", "a video")):
+            self.assertRegex(said, rf"^{kind}.* on sheet 1, {corner[0]}% from the left and {corner[1]}% from the top$")
+        self.assertEqual((len(marked_says["left_out"]), report_says["left_out"]), (4, []))
+        for problem in checked["problems"]:  # the icon of the attached file, which the copy leaves out
+            self.assertIn("a part of the drawing no longer shows", problem)
+
         marked, report = (PdfReader(self.folder / f"{name}.pdf") for name in ("marked", "report"))
         self.assertIn("40 DEEP", marked.pages[0].extract_text())  # the drawing's own text is still text
         self.assertIn("(Tj) ET </script><b>&amp;", " ".join(page.extract_text() for page in report.pages))
         self.assertIn("⌀8", marked.pages[0].extract_text())
-        self.assertNotIn(b"/JavaScript", (self.folder / "marked.pdf").read_bytes())
         self.assertEqual((marked.pages[0].rotation, marked.pages[0].mediabox), (turn, source.pages[0].mediabox))
+        kinds = [note.get_object()["/Subtype"] for note in marked.pages[0]["/Annots"]]
+        self.assertEqual(kinds, ["/Link", "/Square"])
+        everything = b"".join(self.contents(marked))
+        for word in (b"JavaScript", b"SCRIPT-1", b"CARGO", b"EmbeddedFile", b"example.com", b"3DD", b"RichMedia"):
+            self.assertIn(word, b"".join(self.contents(PdfReader(drawing))))
+            self.assertNotIn(word, everything)
+
+    def contents(self, reader):
+        """Every object in a PDF, unpacked, also one that nothing points to."""
+        for number in sorted({number for table in reader.xref.values() for number in table} | set(reader.xref_objStm)):
+            found = reader.get_object(number)
+            yield repr(found).encode()
+            yield found.get_data() if hasattr(found, "get_data") else b""

@@ -9,9 +9,10 @@ Output:
     checked   {findings, comments, pages}: how many there are, and how many pictures of finished pages were compared
     problems  sentences about what is wrong, each with its page. Empty when all is well
 
-The layout: every finding has its number, its comment and its crops. No comment lies on the drawing's ink, on a
-callout or on another comment. Every line starts at its comment, ends at its own callout, and passes through no
-other callout or comment.
+The layout: every finding has its number and its comment, and each of its places is in a crop or the report says that
+it isn't. No comment lies on the drawing's ink, on a callout or on another comment. Every line starts at its comment
+and ends at its own callout, where no other finding's callout could claim it. It passes through no other callout, and
+touches no other comment or its line.
 The pictures: every text and picture is there, all of the drawing's ink still shows, and nothing is drawn where
 the layout has nothing, as happens when a text is drawn in another font and runs out of its box.
 
@@ -25,7 +26,20 @@ import sys
 
 sys.dont_write_bytecode = True  # leave no __pycache__ in the skill's folder
 
-from common import InputError, ink_of, quote, read_file, read_pages, run  # noqa: E402
+from common import (
+    InputError,
+    also_at,
+    grown,
+    ink_of,
+    is_region,
+    overlap,
+    passes,
+    quote,
+    read_file,
+    read_pages,
+    run,
+    shared,
+)  # noqa: E402
 
 LARGEST_INPUT = 50 * 1024 * 1024  # bytes
 MOST_PROBLEMS = 50
@@ -33,26 +47,29 @@ DARK, FAINT = 110, 40  # how much lighter ink may get, and how different a text 
 STRAY = 12  # pixels: fewer than this outside the layout is the edge of a line
 
 
-def overlap(a, b, by=0):
-    return a[0] < b[2] - by and b[0] < a[2] - by and a[1] < b[3] - by and b[1] < a[3] - by
-
-
 def near(point, box, by):
     return box[0] - by <= point[0] <= box[2] + by and box[1] - by <= point[1] <= box[3] + by
 
 
-def passes(line, box):
-    """Does the line go through the box, more than along its edge?"""
-    x, y, to_x, to_y = line
-    low, high = 0, 1
-    for start, move, least, most in ((x, to_x - x, box[0], box[2]), (y, to_y - y, box[1], box[3])):
-        if not move:
-            if not least < start < most:
-                return False
-            continue
-        ends = sorted(((least - start) / move, (most - start) / move))
-        low, high = max(low, ends[0]), min(high, ends[1])
-    return (high - low) * math.hypot(to_x - x, to_y - y) > 1
+def apart(one, other):
+    """The distance between two lines. 0 when they cross."""
+
+    def side(line, point):
+        x, y, to_x, to_y = line
+        return (to_x - x) * (point[1] - y) - (to_y - y) * (point[0] - x)
+
+    def away(point, line):
+        x, y, to_x, to_y = line
+        long = (to_x - x) ** 2 + (to_y - y) ** 2
+        share = ((point[0] - x) * (to_x - x) + (point[1] - y) * (to_y - y)) / long if long else 0
+        share = min(max(share, 0), 1)
+        return math.dist(point, (x + share * (to_x - x), y + share * (to_y - y)))
+
+    ends = [(one[:2], other), (one[2:], other), (other[:2], one), (other[2:], one)]
+    sides = [side(line, point) for point, line in ends]
+    if sides[0] * sides[1] < 0 and sides[2] * sides[3] < 0:
+        return 0
+    return min(away(*pair) for pair in ends)
 
 
 class Pixels:
@@ -88,8 +105,7 @@ class Check:
             comments += [(number, comment["sheet"], comment["box"], comment["line"]) for comment in finding["boxes"]]
             if not finding["boxes"]:
                 self.say(f"finding {number} isn't on the drawing")
-            if not finding["crops"]:
-                self.say(f"finding {number} has no crop in the report")
+            self.check_crops(finding)
         for page in ("marked", "report"):
             titles = [part["text"] for sheet in self.layout[page] for part in sheet["draw"] if "text" in part]
             for finding in findings:
@@ -103,21 +119,49 @@ class Check:
                 if on == sheet and overlap(box, other_box):
                     self.say(f"{where} covers comment {other}")
             places = [(f["number"], p["box"]) for f in findings for p in f["places"] if p["sheet"] == sheet]
-            own = [place for owner, place in places if owner == number]
             if any(overlap(box, place) for _, place in places):
                 self.say(f"{where} covers a callout")
             if not line:
                 continue
-            reached = [place for place in own if near(line[2:], place, 1.5)]
+            reached = [place for owner, place in places if owner == number and near(line[2:], place, 1.5)]
             if not near(line[:2], box, 1.5) or not reached:
                 self.say(f"the line of {where} doesn't lead from it to its callout")
                 continue
-            if any(passes(line, place) and not any(overlap(place, mine) for mine in reached) for _, place in places):
-                self.say(f"the line of {where} passes through another callout")
-            for other, on, other_box, _ in comments:
-                if on == sheet and other_box is not box and passes(line, other_box):
-                    self.say(f"the line of {where} passes through comment {other}")
+            long = max(self.sheets[sheet - 1][:2])
+            for owner, place in places:
+                if owner == number or is_region(place, long) or any(shared(place, mine) >= 0.5 for mine in reached):
+                    continue
+                if near(line[2:], place, 1):
+                    self.say(f"the line of {where} ends where it could mean the callout of comment {owner}")
+                elif passes(line, place):
+                    self.say(f"the line of {where} passes through the callout of comment {owner}")
+            for other, on, other_box, other_line in comments:
+                if on != sheet or other_box is box:
+                    continue
+                if passes(line, grown(other_box, 2)):
+                    self.say(f"the line of {where} touches comment {other}")
+                if other < number and other_line and apart(line, other_line) < 2:
+                    self.say(f"the line of {where} touches the line of comment {other}")
         return len(comments)
+
+    def check_crops(self, finding):
+        """Is every place in a crop? The report has to say so of those that aren't."""
+        number, hidden = finding["number"], 0
+        if not finding["crops"]:
+            return self.say(f"finding {number} has no crop in the report")
+        for place in finding["places"]:
+            width, height, _ = self.sheets[place["sheet"] - 1]
+            corners = (place["box"][:2], place["box"][2:])
+            for crop in finding["crops"]:
+                left, top, right, bottom = crop["box"]
+                seen = [left * width, top * height, right * width, bottom * height]
+                if crop["sheet"] == place["sheet"] and all(near(corner, seen, 1.5) for corner in corners):
+                    break
+            else:
+                hidden += 1
+        written = (part.get("text") for page in self.layout["report"] for part in page["draw"])
+        if hidden and also_at(number, hidden) not in written:
+            self.say(f"finding {number} has {hidden} places in no crop, and the report doesn't say so")
 
     def check_pictures(self, name, pictures):
         pages = self.layout[name]
@@ -214,7 +258,7 @@ def along_row(line, scale, start, end, width):
     row = start // width
     slope = (to_x - x) / (to_y - y)
     across = sorted(x + (at - y) * slope for at in (row - 3, row + 4))
-    left, right = max(start, row * width + int(across[0])), min(end, row * width + int(across[1]) + 1)
+    left, right = max(start, row * width + int(across[0]) - 3), min(end, row * width + int(across[1]) + 4)
     return left, max(left, right)
 
 

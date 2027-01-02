@@ -32,6 +32,7 @@ Output:
                 `grade` is the coarsest grade the tolerance is good for, such as "IT10", or
                 "tighter than IT5". `ra_limit` is one eighth of the total tolerance.
     findings    in the review's schema: title, severity, rule, where, why, fix, sure, place.
+                Identical sizes with the same fault share one finding, and `where` names each.
                 `place` is a list of places when a finding is about several sizes, and null without any
     not_run     [{check, reason}] for everything that couldn't be checked
     shop        the shop's name, or null for generic limits only
@@ -74,6 +75,13 @@ TWO_LIMITS = re.compile(rf"({NUMBER}) to ({NUMBER})")
 UPPER_LOWER = re.compile(rf"([+-]?)({NUMBER})\s?[/ ]\s?([+-]?)({NUMBER})")
 
 CODE = re.compile(r"[A-Za-z]{1,2} ?[0-9]{1,2}|ISO.*", re.IGNORECASE)  # of a fit, or a table of general tolerances
+
+# The sources of the checks, in the words that the report shows.
+BOOK = "Machinery's Handbook, 29th edition"
+GRADE_RULE = f"Tolerance grade against process ({BOOK}, pp. 635-637 and 662)"
+FINISH_RULE = f"Roughness against process ({BOOK}, p. 739)"
+ROUGHNESS_RULE = f"Roughness against tolerance ({BOOK}, p. 738)"
+CHAIN_RULE = f"Sizes that repeat or contradict ({BOOK}, pp. 626-629)"
 
 NEEDS_PROCESS = f'it depends on the process: give "made_by" as one of {", ".join(PROCESSES)}'
 OTHER_SHOPS = "Other shops may charge more."
@@ -224,7 +232,8 @@ def judge_grade(grade, made_by):
     if grade == 5:
         return "costly", "It normally takes grinding, broaching, or diamond turning or boring."
     if grade == 6:
-        return "costly", "It normally takes grinding, or reaming for a hole."
+        hole = made_by in ("bored", "reamed", "drilled")
+        return "costly", f"It normally takes grinding{' or reaming' if hole else ''}."
     if grade <= 9 and made_by == "drilled":
         return "note", "A drill alone doesn't normally hold it: the hole needs reaming or boring."
     if grade <= 9 and made_by == "milled":
@@ -269,6 +278,7 @@ class Review:
         self.data, self.path = data, path
         self.limits, self.findings, self.not_run = [], [], []
         self.sizes, self.named = entries(data, "dimensions", path), {}
+        self.alike = {}  # findings on one size, with each size that has the same one: {finding: [(name, size)]}
         for size in self.sizes:
             self.named.setdefault(name_of(size.get("feature"), ""), []).append(size)
         self.general, self.without = total_tolerance(data.get("general_tolerance")), []
@@ -299,16 +309,21 @@ class Review:
         return self.general if own is None else total_tolerance(own)
 
     def run(self):
-        general = []  # the features that the general roughness is for
+        general, finishes = [], {}  # the features that take the general roughness, and those with each of their own
         for number, size in enumerate(self.sizes, 1):
             name = name_of(size.get("feature"), f"dimension {number}")
             has_limits = not any(size.get(kind) for kind in ("basic", "reference", "angle", "thread"))
             if size.get("ra") is not None:
-                self.check_finish(size["ra"], [(name, size)])
+                finishes.setdefault(str(size["ra"]), []).append((name, size))
             elif has_limits:
                 general.append((name, size))
             if has_limits:
                 self.check_size(size, name)
+        for features in finishes.values():
+            self.check_finish(features[0][1]["ra"], features)
+        for (severity, title, rule, why, fix), found in self.alike.items():
+            names = ", ".join(dict.fromkeys(name for name, _ in found))
+            self.find(severity, title, rule, names, why, fix, [size for _, size in found])
         general_tolerance, names = self.data.get("general_tolerance"), ", ".join(self.without)
         if general_tolerance is not None and self.general is None:
             left = f". Not checked, because they have no other tolerance: {names}" if names else ""
@@ -318,6 +333,8 @@ class Review:
         if self.data.get("general_ra") is not None:
             place = self.data.get("general_ra_place")
             self.check_finish(self.data["general_ra"], general or [("general finish", {})], place)
+        elif general and not finishes:
+            self.skip("roughness against process and tolerance", "the drawing gives no roughness")
         for name, sizes in self.named.items():
             if name and len(sizes) > 1:
                 self.check_twice(name, sizes)
@@ -354,7 +371,7 @@ class Review:
                 continue
             why = f"Ra {show(asked)} {RA[self.units][0]} is asked for. {reason}"
             fix = "Ask for a rougher finish, or confirm that this one is intended."
-            self.find(severity, "Very smooth surface", "Machining rule 3", names, why, fix, sizes, place)
+            self.find(severity, "Very smooth surface", FINISH_RULE, names, why, fix, sizes, place)
 
     def check_size(self, size, name):
         value, tolerance, check = positive(size.get("value")), self.tolerance_of(size), f"tolerance of {name}"
@@ -380,7 +397,7 @@ class Review:
             if usual:
                 fix = f"Ask for Ra {show(usual)} {ra_unit} or smoother here, or widen the tolerance."
             title = "Surface too rough for its tolerance"
-            self.find("minor", title, "Machining rule 3", name, why, fix, [size])
+            self.alike.setdefault(("minor", title, ROUGHNESS_RULE, why, fix), []).append((name, size))
 
         size_mm, tolerance_mm = value * MM[self.units], tolerance * MM[self.units]
         generic, label = None, None
@@ -399,7 +416,7 @@ class Review:
             asked = f"A total tolerance of {show(tolerance)} {self.units} on {show(value)} {self.units}"
             why = f"{asked} is {label}. {reason}" if label else f"{asked} is asked for. {reason}"
             fix = "Widen the tolerance if the part allows it, or confirm that it is intended."
-            self.find(severity, "Tight tolerance", "Machining rule 1", name, why, fix, [size])
+            self.alike.setdefault((severity, "Tight tolerance", GRADE_RULE, why, fix), []).append((name, size))
 
     def check_twice(self, name, sizes):
         """Does the drawing give one size more than once? A reference size may repeat another."""
@@ -424,7 +441,7 @@ class Review:
         if len(read) > 1:
             why = f"{show(value)} is given with different tolerances: {listed}."
             fix = "Keep the right one, and remove the others."
-            return self.find("serious", "Contradicting tolerances", "Dimension chain", name, why, fix, sizes)
+            return self.find("serious", "Contradicting tolerances", CHAIN_RULE, name, why, fix, sizes)
         if len(read) + len(codes) > 1:
             return self.skip(
                 f"size given twice: {name}",
@@ -432,7 +449,7 @@ class Review:
             )
         why = f"{show(value)} is given {len(sizes)} times. A later change can miss one of them."
         fix = "Keep one, and remove the others or mark them as reference, in brackets."
-        return self.find("minor", "Size given twice", "Dimension chain", name, why, fix, sizes)
+        return self.find("minor", "Size given twice", CHAIN_RULE, name, why, fix, sizes)
 
     def check_chain(self, chain, name):
         """Do the sizes along one line add up, and is one of them left free?"""
@@ -454,14 +471,14 @@ class Review:
         if sum(links) != overall:
             why = f"{added} = {show(sum(links))}, but the overall size says {show(overall)}."
             fix = "Correct the size that is wrong."
-            return self.find("serious", "Sizes don't add up", "Dimension chain", name, why, fix, sizes)
+            return self.find("serious", "Sizes don't add up", CHAIN_RULE, name, why, fix, sizes)
         if any(size.get("reference") or size.get("basic") for size in sizes):
             return None
         if any(self.tolerance_of(size) is None for size in sizes):
             return self.skip(check, "it adds up, but not every size has a tolerance that can be read")
         why = f"{added} = {show(overall)}, and all of these sizes have a tolerance, so they can contradict each other."
         fix = "Mark the least important size as a reference, in brackets."
-        return self.find("minor", "Closed dimension chain", "Dimension chain", name, why, fix, sizes)
+        return self.find("minor", "Closed dimension chain", CHAIN_RULE, name, why, fix, sizes)
 
 
 def check(path, shop_path=None):

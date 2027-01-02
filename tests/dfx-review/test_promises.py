@@ -1,4 +1,7 @@
-"""What the skill promises about its scripts: they read the files they are given, use no network and change nothing."""
+"""What the skill promises about its scripts: they read the files they are given, use no network and change nothing.
+
+Only draw_pages.py writes a file, its PDF, and uses two libraries besides Python's own.
+"""
 
 import ast
 import json
@@ -15,14 +18,32 @@ COMMANDS = [
     line for text in GUIDES.values() for block in re.findall(r"```sh\n(.*?)```", text, re.DOTALL) for line in block.split("\n")
     if line.strip()
 ]  # fmt: skip
+SHARED = {"common.py", "fonts.py"}  # imported by the scripts, and no command of their own
 TREES = {script.name: ast.parse(script.read_text(encoding="utf-8")) for script in SCRIPTS.glob("*.py")}
+DRAWING = {  # the one exception: what draw_pages.py may use of pypdf and reportlab
+    "pypdf", "pypdf.generic", "reportlab.lib.utils", "reportlab.pdfbase", "reportlab.pdfbase.ttfonts", "reportlab.pdfgen",
+}  # fmt: skip
 
 
 class Code(ScriptCase):
     def test_the_scripts_use_only_what_reading_and_printing_need(self):
-        allowed = {"argparse", "common", "decimal", "json", "math", "re", "stat", "sys"}
-        parts = {"os": {"stat"}, "io": {"BytesIO", "TextIOWrapper"}, "codecs": {"lookup"}}  # nothing else from these
+        python = {
+            "argparse",
+            "common",
+            "decimal",
+            "fonts",
+            "itertools",
+            "json",
+            "math",
+            "operator",
+            "re",
+            "stat",
+            "sys",
+        }
+        reading = {"os": {"stat"}, "io": {"BytesIO", "TextIOWrapper"}, "codecs": {"lookup"}}  # nothing else from these
+        drawing = {"os": {"path", "getcwd", "listdir"}, "io": {"BytesIO"}}
         for script, tree in TREES.items():
+            allowed, parts = (python | DRAWING, drawing) if script == "draw_pages.py" else (python, reading)
             with self.subTest(script):
                 nodes = list(ast.walk(tree))
                 plain = {alias.name for node in nodes if isinstance(node, ast.Import) for alias in node.names}
@@ -37,21 +58,34 @@ class Code(ScriptCase):
                 called = {ast.unparse(node.func) for node in nodes if isinstance(node, ast.Call)}
                 self.assertFalse(called & {"eval", "exec", "compile", "__import__"})
 
-    def test_only_one_place_opens_a_file_and_it_only_reads(self):
-        calls = [node for tree in TREES.values() for node in ast.walk(tree) if isinstance(node, ast.Call)]
-        opens = [ast.unparse(call) for call in calls if ast.unparse(call.func).split(".")[-1] == "open"]
-        self.assertEqual(opens, ["open(path, 'rb')"])
+    def test_one_place_opens_a_file_to_read_and_one_writes_the_pdf(self):
+        opens = {}
+        for script, tree in TREES.items():
+            calls = [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call)]
+            opens[script] = [call for call in calls if re.match(r"[\w.]*\b(open|save|write|write_\w+)\(", call)]
+        written = ["made.write(file)", "open(f'{folder}/{what}.pdf', 'wb')", "pen.save()"]
+        self.assertEqual(sorted(opens.pop("draw_pages.py")), written)  # the pen saves to memory
+        self.assertEqual(opens.pop("common.py"), ["open(path, 'rb')"])
+        self.assertEqual([call for calls in opens.values() for call in calls if "open" in call], [])
+
+    def test_the_repo_rules_name_the_one_exception(self):
+        for rules in ("CLAUDE.md", "CONTRIBUTING.md"):
+            text = " ".join((SUITE.parents[1] / rules).read_text(encoding="utf-8").split())
+            self.assertRegex(
+                text, r"`skills/engineering/dfx-review/scripts/draw_pages.py`[^.]* `pypdf` and `reportlab`"
+            )
 
     def test_running_leaves_nothing_in_the_skill_folder(self):
         scripts = self.folder / "scripts"
         shutil.copytree(SCRIPTS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
         before = sorted(scripts.rglob("*"))
         environment = {name: value for name, value in os.environ.items() if name != "PYTHONDONTWRITEBYTECODE"}
-        for script in sorted(TREES.keys() - {"common.py"}):
+        for script in sorted(TREES.keys() - SHARED):
             command = [sys.executable, str(scripts / script), str(self.folder / "missing")]
             command += ["--font", str(self.folder / "missing")] if script == "lay_out_pages.py" else []
             result = subprocess.run(command, capture_output=True, text=True, timeout=SECONDS, env=environment)
-            self.assertIn("No such file", json.loads(result.stdout)["error"])
+            expected = "wrong command|isn't here" if script == "draw_pages.py" else "No such file"
+            self.assertRegex(json.loads(result.stdout)["error"], expected)
         self.assertEqual(sorted(scripts.rglob("*")), before)
 
 
@@ -71,7 +105,7 @@ class Instructions(ScriptCase):
 
     def test_every_path_in_a_command_is_in_single_quotes(self):
         scripts = [script for command in COMMANDS for script in re.findall(r"scripts/(\w+\.py)", command)]
-        self.assertCountEqual(scripts, TREES.keys() - {"common.py"})
+        self.assertEqual(set(scripts), TREES.keys() - SHARED)
         for command in [*COMMANDS, *re.findall(r"--shop [^`]+", GUIDES["SKILL.md"])]:
             with self.subTest(command):
                 self.assertNotIn("<", re.sub(r"'[^']*'", "", command))

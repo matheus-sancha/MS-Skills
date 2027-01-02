@@ -1,10 +1,11 @@
 """What the scripts share: reading the files they are given, and printing JSON.
 
-Nothing here or in the scripts uses the network or writes a file.
+Nothing here or in the scripts uses the network or changes a file. Only draw_pages.py writes one: the PDF it draws.
 """
 
 import argparse
 import json
+import math
 import os
 import re
 import stat
@@ -31,15 +32,19 @@ class Arguments(argparse.ArgumentParser):
         raise InputError(f"wrong command: {message}")
 
 
-def run(work, description, options=()):
-    """Runs work(path, options...) and prints what it returns, or {"error": reason} with exit status 1."""
+def run(work, description, options=(), given=("file",)):
+    """Runs work(given..., options...) and prints what it returns, or {"error": reason} with exit status 1.
+
+    Only the first of `given` is required.
+    """
     parser = Arguments(description=description)
-    parser.add_argument("file")
+    for at, name in enumerate(given):
+        parser.add_argument(name, nargs="?" if at else None)
     for option in options:
         parser.add_argument(f"--{option}", metavar="FILE")
     try:
         arguments = parser.parse_args()
-        result = work(arguments.file, *(getattr(arguments, option) for option in options))
+        result = work(*(getattr(arguments, name) for name in (*given, *options)))
         output, status = json.dumps(result, default=float, allow_nan=False), 0
     except InputError as error:
         output, status = json.dumps({"error": str(error)[:500]}), 1
@@ -145,6 +150,48 @@ def ink_of(picture):
     _, _, pixels = picture
     paper = max(range(256), key=pixels.count)
     return pixels.translate(bytes(abs(shade - paper) > 24 for shade in range(256)))
+
+
+def grown(box, by):
+    return [box[0] - by, box[1] - by, box[2] + by, box[3] + by]
+
+
+def area(box):
+    return max(box[2] - box[0], 0) * max(box[3] - box[1], 0)
+
+
+def overlap(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def shared(a, b):
+    """How much of the smaller box lies inside the other one: 0 to 1."""
+    both = [max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])]
+    return area(both) / (min(area(a), area(b)) or 1)
+
+
+def is_region(box, long):
+    """Is a place a whole view or table, and not one callout? A line may have to cross it. `long` is of the sheet."""
+    return min(box[2] - box[0], box[3] - box[1]) > 0.07 * long
+
+
+def passes(line, box):
+    """Does the line go through the box, more than along its edge?"""
+    x, y, to_x, to_y = line
+    low, high = 0, 1
+    for start, move, least, most in ((x, to_x - x, box[0], box[2]), (y, to_y - y, box[1], box[3])):
+        if not move:
+            if not least < start < most:
+                return False
+            continue
+        ends = sorted(((least - start) / move, (most - start) / move))
+        low, high = max(low, ends[0]), min(high, ends[1])
+    return (high - low) * math.hypot(to_x - x, to_y - y) > 1
+
+
+def also_at(number, places):
+    """What the report says of places that its crops don't show."""
+    return f"Also at {places} more place{'s' * (places > 1)}, each with a {number} on the marked-up drawing."
 
 
 def boxes_of(place):
