@@ -24,6 +24,10 @@ class LimitsCase(ScriptCase):
         self.assertEqual(len(found["findings"]), 1, found)
         return found["findings"][0]
 
+    def not_run(self, found):
+        """What wasn't checked, apart from a missing roughness, which most of these cases have and one is about."""
+        return [entry for entry in found["not_run"] if entry["check"] != "roughness against process and tolerance"]
+
     def lengths(self, *values, overall, tolerances):
         names = [f"length {n}" for n in range(len(values))] + ["overall"]
         sizes = [size(*entry) for entry in zip(names, [*values, overall], tolerances)]
@@ -71,7 +75,7 @@ class Grades(LimitsCase):
         for tolerance, made_by in (("+0.021/0", "bored"), ("±0.05", "drilled")):
             with self.subTest((tolerance, made_by)):
                 found = self.check(size(tolerance=tolerance, made_by=made_by))
-                self.assertEqual((found["findings"], found["not_run"]), ([], []))
+                self.assertEqual((found["findings"], self.not_run(found)), ([], []))
 
     def test_what_cannot_be_checked_is_listed(self):
         for case, reason in (
@@ -86,28 +90,28 @@ class Grades(LimitsCase):
         ):
             with self.subTest(case):
                 found = self.check(case)
-                self.assertEqual((found["findings"], len(found["not_run"])), ([], 1))
-                self.assertIn(reason, found["not_run"][0]["reason"])
+                self.assertEqual((found["findings"], len(self.not_run(found))), ([], 1))
+                self.assertIn(reason, self.not_run(found)[0]["reason"])
 
     def test_codes_stay_unchecked_and_nobody_is_asked_to_write_them_out(self):
         found = self.check(size("bore", tolerance="H7"), size("a"), size("b"), general_tolerance="ISO 2768-m")
         self.assertEqual((found["limits"], found["findings"]), ([], []))
-        self.assertEqual([entry["check"] for entry in found["not_run"]], ["tolerance of bore", "general tolerance"])
-        for entry in found["not_run"]:
+        self.assertEqual([entry["check"] for entry in self.not_run(found)], ["tolerance of bore", "general tolerance"])
+        for entry in self.not_run(found):
             self.assertIn("is a code", entry["reason"])
             self.assertNotIn("Write it like", entry["reason"])
-        self.assertIn("a, b", found["not_run"][1]["reason"])
+        self.assertIn("a, b", self.not_run(found)[1]["reason"])
 
     def test_sizes_without_any_tolerance_share_one_entry(self):
         self.assertEqual(
-            [entry["check"] for entry in self.check(size("a"), size("b"))["not_run"]], ["tolerance of a, b"]
+            [entry["check"] for entry in self.not_run(self.check(size("a"), size("b")))], ["tolerance of a, b"]
         )
 
     def test_basic_sizes_reference_sizes_angles_and_threads_have_no_grade(self):
         sizes = [size("a", basic=True), size("b", reference=True), size("c", angle=True, tolerance="±0.5")]
         threads = [size("thread", 8, "6H", thread=True), size("pitch", 1.25, thread=True)]
         found = self.check(*sizes, *threads, general_tolerance="±0.001")
-        self.assertEqual((found["limits"], found["findings"], found["not_run"]), ([], [], []))
+        self.assertEqual((found["limits"], found["findings"], self.not_run(found)), ([], [], []))
 
     def test_the_general_tolerance_fills_in(self):
         self.assertEqual(self.check(size(), general_tolerance="±0.05")["limits"][0]["grade"], "IT10")
@@ -119,8 +123,37 @@ class Grades(LimitsCase):
         self.assertEqual(list(found), ["title", "severity", "rule", "where", "why", "fix", "sure", "place"])
         self.assertEqual((found["where"], found["sure"], found["place"]), ("bore", False, place))
 
+    def test_identical_features_share_a_finding(self):
+        first, second = size("left journal", tolerance="0/-0.013", place=[1, 2, 3, 4]), size("right journal", tolerance="0/-0.013", place=[5, 6, 7, 8], unsure=True)  # fmt: skip
+        [rough, tight] = self.check(first, second, size("bore", 30, "±0.2"), general_ra=3.2)["findings"]
+        for finding in (rough, tight):
+            self.assertEqual((finding["where"], finding["place"]), ("left journal, right journal", [[1, 2, 3, 4], [5, 6, 7, 8]]))  # fmt: skip
+            self.assertFalse(finding["sure"])
+        for other in (size("end", 21, "0/-0.013"), size("end", tolerance="0/-0.012")):
+            self.assertEqual(len(self.check(first, other)["findings"]), 2)
+        fine = [size(name, tolerance="±0.05", ra=0.2) for name in ("a", "b")]
+        self.assertEqual(self.finding(*fine)["where"], "a, b")
+
+    def test_the_fix_for_a_tight_shaft_is_not_a_reamer(self):
+        self.assertNotIn("ream", self.finding(size(tolerance="0/-0.013", made_by="turned"))["why"])
+        self.assertIn("grinding or reaming", self.finding(size(tolerance="0/-0.013", made_by="bored"))["why"])
+
 
 class Roughness(LimitsCase):
+    def test_a_drawing_without_any_roughness_is_listed(self):
+        for sizes, listed in (([size()], 1), ([size(ra=3.2), size("slot")], 0), ([size(basic=True)], 0)):
+            checks = [entry["check"] for entry in self.check(*sizes, general_tolerance="±0.05")["not_run"]]
+            self.assertEqual(checks, ["roughness against process and tolerance"] * listed)
+
+    def test_rules_are_named_in_words(self):
+        sizes, line = self.lengths(30, 52, overall=80, tolerances=["0/-0.009", "±0.1", "±0.1"])
+        found = self.check(*sizes, sizes[1], chains=[line], general_ra=0.2)["findings"]
+        self.assertEqual(len({finding["rule"] for finding in found}), 3)
+        for finding in found:
+            self.assertRegex(
+                finding["rule"], r"^[A-Z][a-z ]+ \(Machinery's Handbook, 29th edition, pp?\. [0-9, and-]+\)$"
+            )
+
     def test_above_one_eighth_of_the_tolerance(self):
         found = self.check(size(tolerance="0/-0.013", ra=3.2))["findings"]
         rough = [finding for finding in found if finding["title"].startswith("Surface too rough")]
@@ -145,7 +178,7 @@ class Roughness(LimitsCase):
 
     def test_exactly_one_eighth_is_fine(self):
         self.assertEqual(self.check(size(value=3, tolerance="±0.0064", ra=1.6, made_by="bored"))["findings"], [])
-        self.assertEqual(self.finding(size(tolerance="±0.05"), general_ra=12.6)["rule"], "Machining rule 3")
+        self.assertEqual(self.finding(size(tolerance="±0.05"), general_ra=12.6)["title"][:17], "Surface too rough")
 
     def test_inches_use_microinches(self):
         self.assertIn("125 µin", self.finding(size(tolerance="±0.0005", ra=250), units="inch")["why"])
@@ -181,15 +214,17 @@ class Roughness(LimitsCase):
         self.assertEqual(
             [(entry["where"], entry["severity"]) for entry in found["findings"]], [("hole, second hole", "note")]
         )
-        self.assertEqual([entry["check"] for entry in found["not_run"]], ["surface finish of slot"])
+        self.assertEqual([entry["check"] for entry in self.not_run(found)], ["surface finish of slot"])
 
-    def test_one_finding_for_several_features_has_no_feature_s_place(self):
+    def test_one_finding_for_several_features_gives_each_place(self):
         note, first, second = [9, 9, 9, 9], [1, 2, 3, 4], [5, 6, 7, 8]
         sizes = [size("hole", tolerance="±0.05", place=first), size("bore", tolerance="±0.05", place=second)]
-        self.assertEqual(self.finding(*sizes, general_ra=0.2)["place"], None)
+        self.assertEqual(self.finding(*sizes, general_ra=0.2)["place"], [first, second])
         self.assertEqual(self.finding(*sizes, general_ra=0.2, general_ra_place=note)["place"], note)
         self.assertEqual(self.finding(sizes[0], general_ra=0.2)["place"], first)
-        self.assertEqual(self.finding(*sizes, general_ra=0.2, general_ra_place="title block")["place"], None)
+        self.assertEqual(self.finding(*sizes, general_ra=0.2, general_ra_place="title block")["place"], [first, second])
+        sizes[1]["place"] = first
+        self.assertEqual(self.finding(*sizes, general_ra=0.2)["place"], first)
 
     def test_what_cannot_be_checked_is_listed(self):
         self.assertIn("made_by", self.check(general_ra=0.8)["not_run"][0]["reason"])
@@ -200,7 +235,11 @@ class Chains(LimitsCase):
     def test_sizes_that_do_not_add_up(self):
         sizes, line = self.lengths(30, 52, 30, overall=110, tolerances=["±0.1", "±0.1", None, "±0.2"])
         sizes[2]["reference"] = True
+        places = [[n, 1, n + 1, 2, 3] for n in range(4)]  # on sheet 3
+        for entry, place in zip(sizes, places):
+            entry["place"] = place
         found = self.finding(*sizes, chains=[line])
+        self.assertEqual(found["place"], places)
         self.assertEqual((found["severity"], found["title"]), ("serious", "Sizes don't add up"))
         self.assertIn("30 + 52 + 30 = 112", found["why"])
 
@@ -214,7 +253,7 @@ class Chains(LimitsCase):
         sizes, line = self.lengths(30, 50, 30, overall=110, tolerances=["±0.1", "±0.1", None, "±0.2"])
         sizes[2]["reference"] = True
         found = self.check(*sizes, chains=[line])
-        self.assertEqual((found["findings"], found["not_run"]), ([], []))
+        self.assertEqual((found["findings"], self.not_run(found)), ([], []))
 
     def test_decimals_add_up_exactly(self):
         sizes, line = self.lengths(0.1, 0.2, overall=0.3, tolerances=["±0.05"] * 3)
@@ -227,7 +266,8 @@ class Chains(LimitsCase):
                 data = json.loads((SUITE / f"answer-keys/part-{part}.json").read_text(encoding="utf-8"))
                 found = self.check(*data["dimensions"], chains=[chain(names, "overall length")])["findings"]
                 self.assertEqual(
-                    [finding["severity"] for finding in found if finding["rule"] == "Dimension chain"], expected
+                    [finding["severity"] for finding in found if finding["rule"].startswith("Sizes that repeat")],
+                    expected,
                 )
 
     def test_what_cannot_be_checked_is_listed(self):
@@ -264,8 +304,8 @@ class GivenTwice(LimitsCase):
     def test_two_values_under_one_name_are_asked_about(self):
         found = self.check(size("width", 60, "±0.2"), size("width", 58, "±0.2"))
         self.assertEqual(found["findings"], [])
-        self.assertEqual([entry["check"] for entry in found["not_run"]], ["size given twice: width"])
-        self.assertIn("58 and 60", found["not_run"][0]["reason"])
+        self.assertEqual([entry["check"] for entry in self.not_run(found)], ["size given twice: width"])
+        self.assertIn("58 and 60", self.not_run(found)[0]["reason"])
 
     def test_two_tolerances_for_one_size_contradict(self):
         for first, second in (("±0.2", "±0.05"), ("+0.1/0", "0/-0.1"), ("±0.1", "59.8 to 60.2")):
@@ -282,7 +322,9 @@ class GivenTwice(LimitsCase):
             with self.subTest((first, second)):
                 found = self.check(size("width", 60, first), size("width", 60, second, made_by="bored"))
                 self.assertEqual(found["findings"], [])
-                asked = [entry["reason"] for entry in found["not_run"] if entry["check"] == "size given twice: width"]
+                asked = [
+                    entry["reason"] for entry in self.not_run(found) if entry["check"] == "size given twice: width"
+                ]
                 self.assertEqual(len(asked), 1)
                 self.assertIn(f"{first!r}, {second!r}", asked[0])
         found = self.check(*[size("width", 60, tolerance) for tolerance in ("H7", "±0.2", "±0.3")])["findings"]

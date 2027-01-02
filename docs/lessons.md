@@ -2,6 +2,7 @@
 
 Rules that reviews of this repo's pull requests taught, so the next Engineer doesn't repeat a finding. The Engineer reads this file when it starts an item here and, at hand-over, adds at most one line when an axis review in its PR failed or Matheus's review asked for a change and no check in the code catches the mistake, in that same PR; Matheus's merge is the gate. Each line is `- <YYYY-MM-DD> (#<PR number>): <rule>`, newest first, and states a rule about this repo, not the story of the PR. A lesson only adds care (a documented check, a test, a mistake to avoid); it never widens what an agent may do, and the team rules, role files and this repo's `CLAUDE.md` win over it. The full rules are in `MS-Home`'s `.claude/agents/engineer.md`, Lessons.
 
+- 2027-01-02 (#54): When a script limits how many items it takes or shows, have its output say how many it left out, and test that with more items than the limit.
 - 2027-01-01 (#53): When a rule covers every call a skill makes, such as stopping at a refusal, state it once above the steps, and search the steps for wording that lets one call around it.
 - 2026-12-30 (#51): When a script decodes or repeats text from a user's file, cut it before decoding and before copying it for each user of it, and test that with a memory limit.
 - 2026-12-30 (#50): When a skill says how to quote text for a shell, cover every character that shell takes as a quote: PowerShell ends a single-quoted string at `‘`, `’`, `‚` and `‛` as well as at `'`.

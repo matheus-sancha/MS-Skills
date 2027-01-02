@@ -138,7 +138,7 @@ diff, `lean-code-reviewer` reviews a whole codebase, and Claude Code's built-in
 | Skill | Invocation | Purpose |
 |---|---|---|
 | [step-reader](./skills/engineering/step-reader/) | auto | Say what a STEP file (ISO 10303-21) holds: part, assembly or 2D drawing, its schema, units and product tree |
-| [dfx-review](./skills/engineering/dfx-review/) | auto | Review one machined part's drawing (PDF or DXF) before it goes to a shop: what is missing, wrong or costly, with every serious finding in a short summary. Reports, marked-up drawings and comparing with a 3D model aren't built yet |
+| [dfx-review](./skills/engineering/dfx-review/) | auto | Review one machined part's drawing (PDF or DXF) before it goes to a shop: what is missing, wrong or costly, with every serious finding in a short summary. Then, if you want them, a PDF report and a marked-up copy of the drawing. Comparing with a 3D model isn't built yet |
 
 ### Flutter
 
@@ -214,7 +214,10 @@ paths.
   cloud session, set `CHROME_PATH` to the browser's executable.
 - `step-reader` and `dfx-review` need Python 3 (`dfx-review` 3.9 or later), and no
   packages. Their scripts read only the files they are given. `dfx-review` reads
-  a PDF with the tools the app already has, and writes only in a temporary folder.
+  a PDF with the tools the app already has, and writes only in a temporary
+  folder, apart from the files you ask for. Its report and marked-up drawing need
+  poppler, `pypdf`, `reportlab` and a TrueType font to be there already: it
+  installs nothing, and gives the findings as text without them.
 - `project-setup` runs in a claude.ai project's chat and reads a home repo with
   an onboarding page. It names the author's own, so give it yours when it asks
   for access to that one.
@@ -249,7 +252,8 @@ MS-Skills/
 
 A skill is a folder containing `SKILL.md`. Where needed, it also holds UPPERCASE
 sibling files that the agent reads only when a step calls for them, and a
-`scripts/` folder of standard-library Python that the agent runs.
+`scripts/` folder of standard-library Python that the agent runs. The one
+exception is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Authoring skills
 

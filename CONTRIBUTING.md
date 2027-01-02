@@ -30,7 +30,11 @@ Three directories are deliberately **outside** `skills/`, because everything und
 
 ### Scripts
 
-A skill that runs code keeps it in a flat `scripts/` folder of `.py` files that use the Python standard library only. No dependency manifest (`requirements.txt`, `pyproject.toml`, `package.json`, `setup.py`) and no other file types: the skill must run wherever it is installed, with nothing to install first. Test the scripts with `unittest` in `tests/<skill-name>/`.
+A skill that runs code keeps it in a flat `scripts/` folder of `.py` files that use the Python standard library only. No dependency manifest (`requirements.txt`, `pyproject.toml`, `package.json`, `setup.py`) and no other file types: the skill must run wherever it is installed, with nothing to install first.
+
+One file is an exception, approved by the repo's owner: `skills/engineering/dfx-review/scripts/draw_pages.py` may import `pypdf` and `reportlab`, because Python's own library can't draw on a PDF. It uses them only when they are already there, installs nothing, and says so when they are missing. Another exception needs the owner's yes.
+
+Test the scripts with `unittest` in `tests/<skill-name>/`.
 
 ## Skill format
 
@@ -100,7 +104,7 @@ bash scripts/test.sh
 - [ ] Directory name matches `name:` in frontmatter
 - [ ] `description:` is present — triggers for a model-invoked skill, a one-line summary for a slash-only one
 - [ ] Reference files are UPPERCASE siblings of `SKILL.md`; other skills are referenced by name
-- [ ] Scripts, if any, are standard-library Python in `scripts/`, tested under `tests/<skill-name>/`
+- [ ] Scripts, if any, are standard-library Python in `scripts/` (the one exception is under Scripts above), tested under `tests/<skill-name>/`
 - [ ] Skill path added to `"skills"` in `.claude-plugin/plugin.json`
 - [ ] `bash scripts/validate.sh` and `bash scripts/test.sh` pass locally
 - [ ] `README.md` skills table updated with the new entry
