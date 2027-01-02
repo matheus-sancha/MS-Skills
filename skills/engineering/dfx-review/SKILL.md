@@ -23,7 +23,7 @@ For the GD&T in a file and nothing more, run `read_dxf.py` or `read_step.py` as 
 | A PDF with a callout cut off by the edge of the page | Stop, say which one, and ask for a new export |
 | A STEP model with no drawing | Say that a review needs the drawing, and offer to list the GD&T stored in the model |
 | Several parts, or an assembly | Ask which part to review |
-| A drawing that names ISO for its tolerances (ISO 1101, ISO 8015, "ISO GPS") | Tell the user that GD&T checks are skipped, because only ASME rules are checked. Do the rest, line 9 included. A general tolerance such as ISO 2768 alone doesn't make it one |
+| A drawing that names ISO for its tolerances (ISO 1101, ISO 8015, "ISO GPS"), or names no standard but has a sign of ISO practice: ISO 2768, or a title block laid out as in ISO 7200 | Tell the user that GD&T checks are skipped, because only ASME rules are checked, and for a sign, which one it was. Do the rest, lines 9 and 15 included. ISO 2768 on a drawing that names ASME doesn't make it one |
 | A part that isn't machined by what its views show, such as bent sheet metal, a casting or a print | List the checks that don't apply: the machining rules, with the script's findings on tolerance grade and roughness, and lines 10 and 13 where no machining is asked for. Do the rest |
 
 _Done when_: the review goes on, or the user has the reason it stopped.
@@ -53,14 +53,15 @@ One message, with only the parts that apply:
 
 1. **Unsure values**: where each one is, your best reading, and what makes it unclear.
 2. **Sizes, tolerances or datum letters that a serious finding rests on**, because no 3D model confirms them: "I read ±0.1 on the slot width. Is that right?" A finding about something missing has nothing to confirm, except units: ask which unit it is.
-3. **Costly items**, together in one question: "Which of these are intended?"
+3. **Text of the template**, when CHECKS.md found any: name those fields, and ask whether the material, the general tolerance and the scale are real.
+4. **Costly items**, together in one question: "Which of these are intended?"
 
 Ask about nothing else. With nothing to ask, go on. Otherwise wait for the answer, then:
 
 - **The engineer settles a value**: write it down, clear its `unsure`, and repeat step 3 for what depends on it. The script's new findings replace all its earlier ones.
 - **The reading is right and the drawing is wrong** ("52 should be 50"): keep the value as drawn, and put the correction in the finding's `fix`.
 - **A costly item is intended**: make it a `note`, and reword its title and fix to say so. **It isn't**, also when only the others were called intended: make it `serious`.
-- **No answer**, "go on" or "leave it open": a value stays `unsure` and an item stays `costly`. Either one goes in `review.json` under `"about": {"open": []}`, and a costly item counts as serious until someone confirms it. The same goes for one that first appears after the answers.
+- **No answer**, "go on" or "leave it open": a value stays `unsure`, an item stays `costly`, and a material that may be the template's stays serious and not `sure`. Each open question goes in `review.json` under `"about": {"open": []}`, and a costly item counts as serious until someone confirms it. The same goes for one that first appears after the answers.
 
 When the engineer said beforehand to go on without answers, or nobody is there, don't wait: give the summary with these questions in it, as one message.
 

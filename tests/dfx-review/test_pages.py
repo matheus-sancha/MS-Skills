@@ -244,6 +244,39 @@ class Layout(PagesCase):
         for text in ("Add the units", "Name the", "Add an edge"):  # the fixes, which go when a comment has no room
             self.assertIn(text, joined(found["marked"]))
 
+    def test_a_crowded_title_block_takes_the_fix_only_from_comments_without_room(self):
+        sheet, places = part("template-page")
+        block = [place for place in places if 0.77 < place[1] < 0.9 and place[1] % 0.057 > 0.03][:6]  # what fields hold
+        views = [place for place in places if place[1] < 0.15]
+        findings = [
+            finding(f"Field {at} holds text of the template", "minor", place, fix=f"Replace{at} it with the real one, as the list of the office has it.")
+            for at, place in enumerate(block + views)
+        ]  # fmt: skip
+        found = self.lay_out(self.review(*findings, keep_clear=[[0, 0.6, 0.3, 1], [0.3, 0.45, 1, 0.55]]), sheet)
+        drawn, listed = joined(found["marked"][:1]), joined(found["marked"][1:])
+        [said] = found["problems"]
+        self.assertRegex(said, r"^no room on sheet 1 for the fix of findings? [\d, ]+: only the title is there$")
+        lost = {int(number) for number in re.findall(r"\d+", said)[1:]}
+        for entry in found["findings"]:
+            word = re.search(r"Replace\d+", next(f["fix"] for f in findings if f["title"] == entry["title"]))[0]
+            with self.subTest(entry["title"]):
+                named = entry["number"] in lost
+                self.assertEqual((f"{word} " in drawn, f"{word} " in listed), (not named, named))
+        kept = {entry["number"] for entry in found["findings"]} - lost
+        self.assertGreater(len(kept), len(views))
+        for view in range(len(block), len(findings)):  # the views have room
+            self.assertIn(f"Replace{view} ", drawn)
+
+    def test_the_report_calls_certain_only_what_is(self):
+        sure, costly, doubtful = (
+            self.lay_out(self.review(entry))["report"] for entry in (finding(), finding(severity="costly"), finding(sure=False))
+        )  # fmt: skip
+        self.assertIn("How sure: this is certain", joined(sure))
+        self.assertIn("Whether this is intended is still open", joined(costly))
+        self.assertIn("How sure: not certain", joined(doubtful))
+        for pages in (costly, doubtful):
+            self.assertNotIn("this is certain", joined(pages))
+
     def test_a_line_goes_around_a_view_when_it_can(self):
         place = [0.756, 0.5, 0.8, 0.52]
         sheet = self.sheet(place)
@@ -293,7 +326,8 @@ class Layout(PagesCase):
         sheet.fill([420, 392, 700, HIGH - 30], 0)
         sheet.fill([420, 30, 700, 310], 0)
         found = self.lay_out(self.review(finding(why="A reason of its own.")), sheet)
-        self.assertEqual((found["problems"], found["findings"][0]["comment"]), ([], False))
+        said = "no room on sheet 1 for the comment of finding 1: only the number is there"
+        self.assertEqual((found["problems"], found["findings"][0]["comment"]), ([said], False))
         self.assertEqual(len(found["marked"]), 2)
         self.assertIn("A reason of its own.", joined(found["marked"][1:]))
         self.assertEqual(self.check(found, [sheet])["problems"], [])
@@ -427,6 +461,20 @@ class Check(PagesCase):
         self.assertEqual(self.problems(layout), ["the line of comment 1 on sheet 1 touches comment 2"])
         other.update(box=[x + 1, 400, x + 41, 440])  # only its corner
         self.assertEqual(self.problems(layout), ["the line of comment 1 on sheet 1 touches comment 2"])
+
+    def test_a_line_across_a_view_is_said_when_it_could_go_around(self):
+        place = [0.3, 0.3, 0.36, 0.32]
+        sheet = self.sheet(place)
+        sheet.outline(400, 300, 1000, 800)  # a view around the callout, near its left side
+        around, across = [300, 350, 380, 370], [1100, 350, 1180, 370]
+        layout = self.lay_out(self.review(finding(place=place)), sheet)
+        for box, x, words in (
+            (around, 380, []),
+            (across, 1100, ["the line of comment 1 on sheet 1 goes across a view or table"]),
+        ):
+            end = place[0 if box == around else 2] * WIDE
+            layout["findings"][0]["boxes"][0].update(box=box, line=[x, 360, end, 0.31 * HIGH])
+            self.assertEqual(self.check(layout, [sheet])["problems"], words)
 
     def test_lines_that_can_be_mistaken_for_each_other(self):
         place, below = [480, 339, 640, 362], [480, 362, 640, 385]

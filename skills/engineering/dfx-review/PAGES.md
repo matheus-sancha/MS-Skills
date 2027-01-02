@@ -22,7 +22,7 @@ On Windows the fonts are in `C:\Windows\Fonts`, such as `arial.ttf` and `arialbd
 
 Run these in bash, also on Windows: PowerShell's `>` changes the bytes of a picture. They need the folder of this skill, the drawing, and a temporary folder that holds `review.json`. Each block needs the ones before it.
 
-**1. Lay out**, always. Act on each of the `problems` before going on: most of them are a place that is missing or wrong in `review.json`.
+**1. Lay out**, always. Act on each of the `problems` before going on: most of them are a place that is missing or wrong in `review.json`. "No room" names the comments that lost their fix, or all but their number: move the `place` of some to another field or view where that is as true, or leave it.
 
 ```sh
 cksum '<drawing.pdf>'
@@ -61,11 +61,12 @@ cksum '<drawing.pdf>'
 The scripts can't tell whether a callout is the right one. Look at each page of `marked` and `look`, and zoom in where it is crowded:
 
 - Each line ends at the callout that its comment is about, and each crop shows it.
+- No line goes across a view that it could go around. `check_pages.py` names those that do.
 - No comment hides anything or sits where it could be taken for a part of the drawing.
 - Symbols print as symbols, and no text is cut off.
 
 To move a comment, correct the `place` of its finding when it is wrong. Otherwise add `"keep_clear": [[left, top, right, bottom]]` to `review.json`, in the same fractions as a place, for an area where no comment may go. Then lay out, draw and check again. Changing `layout.json` by hand would make the check worthless.
 
-When a comment had no room, only its number is on the drawing, and its text is on a page after it: say so.
+A comment that had no room for its fix, or for more than its number, stands in full on a page after the drawing: tell the engineer which ones.
 
 _Done when_: `problems` is empty for both scripts, or you have looked at what is left and can say why it is right, you have looked at every finished page, and the two `cksum` lines are the same.

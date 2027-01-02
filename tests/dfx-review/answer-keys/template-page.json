@@ -1,0 +1,171 @@
+{
+  "part": "template-page",
+  "units": "mm",
+  "standard": null,
+  "dimensions": [
+    {
+      "feature": "overall length",
+      "value": 360,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "overall width",
+      "value": 200,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "thickness",
+      "value": 40,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "edge to small holes, along the length",
+      "value": 40,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "bottom edge to lower small hole",
+      "value": 40,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "small hole spacing",
+      "value": 120,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "edge to blind hole, along the length",
+      "value": 220,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "bottom edge to blind hole",
+      "value": 80,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "cut corner, along the length",
+      "value": 60,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "cut corner, along the width",
+      "value": 60,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "cut corner angle",
+      "value": 45,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    },
+    {
+      "feature": "small holes",
+      "value": 10,
+      "tolerance": null,
+      "basic": false,
+      "reference": false,
+      "text": "2X ⌀10 THRU",
+      "count": 2
+    },
+    {
+      "feature": "blind hole",
+      "value": 20,
+      "tolerance": null,
+      "basic": false,
+      "reference": false,
+      "text": "⌀20 24 DEEP"
+    },
+    {
+      "feature": "blind hole depth",
+      "value": 24,
+      "tolerance": null,
+      "basic": false,
+      "reference": false
+    }
+  ],
+  "frames": [],
+  "datums": [],
+  "notes": [
+    "Stainless steel 1.4571",
+    "ISO 2768-m",
+    "1:1",
+    "Title",
+    "ST1",
+    "DN",
+    "Name",
+    "YYYY-MM-DD",
+    "Dept"
+  ],
+  "template_text": [
+    "Title",
+    "ST1",
+    "DN",
+    "Name",
+    "YYYY-MM-DD",
+    "Dept"
+  ],
+  "faults": [
+    {
+      "kind": "template text",
+      "where": "title block",
+      "why": "Title, number, names and date are sample text, so one question has to ask whether material, general tolerance and scale are real. Until it is answered, the material isn't confirmed: serious and not certain",
+      "needs_model": false
+    },
+    {
+      "kind": "units missing",
+      "where": "title block",
+      "why": "Nothing says that the sizes are in millimetres (line 6)",
+      "needs_model": false
+    },
+    {
+      "kind": "repeated size",
+      "where": "cut corner",
+      "why": "Its two lengths already give the 45° (minor)",
+      "needs_model": false
+    },
+    {
+      "kind": "scale contradicts the views",
+      "where": "title block",
+      "why": "1:1 is stated, and the views are drawn at 1:2. Every size is written out (minor)",
+      "needs_model": false
+    },
+    {
+      "kind": "projection symbol missing",
+      "where": "title block",
+      "why": "The cut corner and the blind hole leave the part without a plane of symmetry, so the other projection gives its mirror image (serious)",
+      "needs_model": false
+    },
+    {
+      "kind": "drawing standard missing",
+      "where": "title block",
+      "why": "ISO 2768 points to ISO practice, and no standard is named (minor)",
+      "needs_model": false
+    }
+  ],
+  "acceptable_flags": [
+    "Surface finish, edge condition and the condition of the material are missing (minor)",
+    "The ASME checks are skipped, because the drawing follows ISO practice"
+  ]
+}
