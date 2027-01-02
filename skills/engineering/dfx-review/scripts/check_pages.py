@@ -11,8 +11,8 @@ Output:
 
 The layout: every finding has its number and its comment, and each of its places is in a crop or the report says that
 it isn't. No comment lies on the drawing's ink, on a callout or on another comment. Every line starts at its comment
-and ends at its own callout, where no other finding's callout could claim it. It passes through no other callout, and
-touches no other comment or its line.
+and ends at its own callout, where no other finding's callout could claim it. It passes through no other callout,
+touches no other comment or its line, and doesn't go across a view or table that it could have gone around.
 The pictures: every text and picture is there, all of the drawing's ink still shows, and nothing is drawn where
 the layout has nothing, as happens when a text is drawn in another font and runs out of its box.
 
@@ -40,6 +40,7 @@ from common import (  # noqa: E402
     run,
     shared,
 )
+from paper import Paper  # noqa: E402
 
 LARGEST_INPUT = 50 * 1024 * 1024  # bytes
 MOST_PROBLEMS = 50
@@ -99,6 +100,7 @@ class Check:
     def check_layout(self):
         comments = []  # of the whole drawing: (number, sheet, box, line)
         findings = self.layout["findings"]
+        papers = [Paper(sheet) for sheet in self.sheets]
         ink = [Pixels((width, height, ink_of((width, height, pixels)))) for width, height, pixels in self.sheets]
         for finding in findings:
             number = finding["number"]
@@ -127,6 +129,8 @@ class Check:
             if not near(line[:2], box, 1.5) or not reached:
                 self.say(f"the line of {where} doesn't lead from it to its callout")
                 continue
+            if papers[sheet - 1].crosses(line, reached[0]):
+                self.say(f"the line of {where} goes across a view or table")
             long = max(self.sheets[sheet - 1][:2])
             for owner, place in places:
                 if owner == number or is_region(place, long) or any(shared(place, mine) >= 0.5 for mine in reached):

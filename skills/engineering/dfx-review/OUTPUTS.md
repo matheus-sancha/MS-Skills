@@ -29,8 +29,8 @@ When nobody answers, make nothing.
              "verdict": "Not ready for a shop: the lengths contradict each other, and there is no material.", "open": ["Is the 40 deep thread intended?"]}
    ```
    `open` holds every question without an answer, costly items included.
-2. Add a finding for each callout that couldn't be read for certain, also when an answer settled it: `"title": "Can't be read for certain: bore tolerance"`, `"severity": "serious"`, what makes it unclear in `why`, a corrected export as the `fix`, `"rule": "Every callout can be read in one way only (general guidance)"`, and `"sure": true`: the value isn't certain, but the fault is.
-3. Give every finding a `place`. For something missing, that is where a reader would look for it: the view of the feature without a size, the note that lacks the depth, the title block. A finding about several features takes a list of places.
+2. Add a finding for each callout that couldn't be read for certain, also when an answer settled it: `"title": "Can't be read for certain: bore tolerance"`, `"severity": "serious"`, what makes it unclear in `why`, a corrected export as the `fix`, `"rule": "Every callout can be read in one way only (general guidance)"`, and `"sure": false` until an answer settles the value. Then it is true: the callout still needs the correction.
+3. Give every finding a `place`. For something missing, that is where a reader would look for it: the view of the feature without a size, the note that lacks the depth. In a title block it is the printed label of the empty field or, without a label, the nearest field: give each gap a field of its own, because comments on one spot have no room. A finding about several features takes a list of places.
 4. Read each `title` and `fix` as the comment it becomes: it stands alone beside the callout, so the title says what is wrong in under ten words.
 
 _Done when_: `about` is complete, and every finding has a place.

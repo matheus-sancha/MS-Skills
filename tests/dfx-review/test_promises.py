@@ -18,7 +18,7 @@ COMMANDS = [
     line for text in GUIDES.values() for block in re.findall(r"```sh\n(.*?)```", text, re.DOTALL) for line in block.split("\n")
     if line.strip()
 ]  # fmt: skip
-SHARED = {"common.py", "fonts.py"}  # imported by the scripts, and no command of their own
+SHARED = {"common.py", "fonts.py", "paper.py"}  # imported by the scripts, and no command of their own
 TREES = {script.name: ast.parse(script.read_text(encoding="utf-8")) for script in SCRIPTS.glob("*.py")}
 DRAWING = {  # the one exception: what draw_pages.py may use of pypdf and reportlab
     "pypdf", "pypdf.generic", "reportlab.lib.utils", "reportlab.pdfbase", "reportlab.pdfbase.ttfonts", "reportlab.pdfgen",
@@ -36,6 +36,7 @@ class Code(ScriptCase):
             "json",
             "math",
             "operator",
+            "paper",
             "re",
             "stat",
             "sys",

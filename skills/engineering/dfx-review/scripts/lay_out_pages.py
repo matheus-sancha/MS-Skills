@@ -31,7 +31,8 @@ of its own width and height, from its top left corner. `draw` lists, in this ord
                                                          a part of the sheet, in fractions, and where it goes
 
 Comments go on empty paper only: not over ink, a callout, another comment or a line, and not inside an
-outline such as a part, a table or the title block while there is room elsewhere.
+outline such as a part, a table or the title block while there is room elsewhere. A comment without a good spot
+gives up its fix, then some of its size, and then all but its number. Its whole text goes on a page after the drawing.
 Input that can't be used prints {"error": reason} and exits 1.
 """
 
@@ -49,7 +50,6 @@ from common import (  # noqa: E402
     area,
     boxes_of,
     grown,
-    ink_of,
     is_region,
     overlap,
     passes,
@@ -61,6 +61,7 @@ from common import (  # noqa: E402
     too_much,
 )
 from fonts import Font  # noqa: E402
+from paper import Paper  # noqa: E402
 
 RED, BLUE, GREY, INK, WHITE = "#B3261E", "#1F5FA8", "#5B6470", "#1B1F24", "#FFFFFF"
 COLOURS = {"serious": RED, "costly": RED, "minor": BLUE, "note": GREY}  # in the order of the numbers
@@ -72,7 +73,7 @@ HEADINGS = {
 }
 ABOUT = ("part", "drawing", "standard", "limits", "verdict")
 MOST_FINDINGS = 200
-MOST_PLACES = 200  # of all findings together. They keep the time near a minute at worst
+MOST_PLACES = 200  # of all findings together. With MOST_WORK it keeps the time at about two minutes at worst
 LARGEST_INPUT = 10 * 1024 * 1024  # bytes
 
 # What to write when the font lacks a symbol.
@@ -133,14 +134,18 @@ class Writer:
 
 # ── Comments on empty paper ────────────────────────────────────────────────────
 
-CELLS = 400  # along the longer side of a sheet. A box moves from cell to cell
 FREE, LINE, REGION, LEADER, SOLID = range(5)  # nothing, ink, a marked view or table, a comment's line, a callout or box
-PRICE = {FREE: 0, LINE: 2, REGION: 2, LEADER: 60, SOLID: 1000}  # what a cell costs the line through it, in cells
+PRICE = {FREE: 0, LINE: 2, REGION: 2, LEADER: 80, SOLID: 1000}  # what a cell costs the line through it, in cells
 INSIDE = 1.5  # and what it costs more inside an outline, so that a line goes around a view when it can
 NEAR, FAR = 0.12, 0.45  # of the sheet's longer side: how long a line may get. Near spots are tried first
-TEXT_SIZE, GAP = 0.0092, 0.004  # of the sheet's longer side
+TEXT_SIZE = 0.0092  # of the sheet's longer side
+CROSSING = 200  # in cells: what a line across a view costs. A comment gives up its fix before it takes such a line
 STYLES = [(1, True), (1, False), (0.8, False)]  # size of the text, and whether the fix is in the comment
-FEW = 3  # so many comments without room may choose first in a second try. With more, the sheet is simply full
+FEW = 3  # so many comments without a good spot choose first in the next try
+TRIES = 8  # at most, on one sheet
+FULL = 10  # with more comments without room than this, trying again in another order doesn't help
+MOST_WORK = 30_000_000  # for the whole drawing, about a minute. Quick tries after that: about two minutes at worst
+QUICK = 30_000  # the work for one callout in a quick try, which each sheet still gets
 WIDTHS = [0.17, 0.23, 0.125]  # of a comment box, from the one tried first
 
 
@@ -168,17 +173,14 @@ def ends_of(callout, others, long):
     return [point for point, free in zip(points, room) if free >= enough]
 
 
-class Sheet:
+class Sheet(Paper):
     """One sheet of the drawing, as a grid that knows which cells are taken."""
 
-    def __init__(self, number, picture, callouts, keep_clear):
-        self.number, (self.width, self.height, _) = number, picture
-        self.long = max(self.width, self.height)
-        self.cell = max(1, round(self.long / CELLS))
-        self.columns, self.rows = -(-self.width // self.cell), -(-self.height // self.cell)
-        self.cells = self.read_ink(picture)
-        self.open = self.find_open_paper()
-        self.gap = GAP * self.long
+    def __init__(self, number, picture, callouts, keep_clear, work=0):
+        super().__init__(picture)
+        self.number = number
+        self.comments = []  # the boxes of the comments placed so far
+        self.work = work  # so far, for this sheet and the ones before it: about a microsecond each
         regions = [box for box in callouts if is_region(box, self.long)]
         self.callouts = [box for box in callouts if box not in regions]
         for boxes, what in ((regions, REGION), (self.callouts, SOLID)):
@@ -188,68 +190,9 @@ class Sheet:
         for box in keep_clear:
             self.closed.update(self.cells_in(box))
 
-    def read_ink(self, picture):
-        """One byte for each cell: LINE when any pixel in it is ink."""
-        width, height, _ = picture
-        ink, wide, cells = ink_of(picture), self.columns * self.cell, bytearray()
-        for top in range(0, height, self.cell):
-            row = 0
-            for y in range(top, min(top + self.cell, height)):
-                row |= int.from_bytes(ink[y * width : (y + 1) * width].ljust(wide, b"\0"), "big")
-            spread = row
-            for step in range(1, self.cell):
-                spread |= row >> 8 * step
-            cells += spread.to_bytes(wide, "big")[self.cell - 1 :: self.cell]
-        return cells
-
-    def find_open_paper(self):
-        """1 for each cell in the largest stretch of empty ones: the paper around the views, not inside an outline."""
-        seen, largest = bytearray(self.cells), []
-        for start in range(len(seen)):
-            if seen[start]:
-                continue
-            seen[start], stretch = 1, [start]
-            for cell in stretch:
-                column = cell % self.columns
-                around = (
-                    cell - self.columns,
-                    cell + self.columns,
-                    cell - 1 if column else -1,
-                    cell + 1 if column < self.columns - 1 else -1,
-                )
-                for next_cell in around:
-                    if 0 <= next_cell < len(seen) and not seen[next_cell]:
-                        seen[next_cell] = 1
-                        stretch.append(next_cell)
-            if len(stretch) > len(largest):
-                largest = stretch
-        found = bytearray(len(seen))
-        for cell in largest:
-            found[cell] = 1
-        return found
-
-    def cells_in(self, box):
-        left, top = max(0, int(box[0] // self.cell)), max(0, int(box[1] // self.cell))
-        right, bottom = min(self.columns, math.ceil(box[2] / self.cell)), min(self.rows, math.ceil(box[3] / self.cell))
-        return [y * self.columns + x for y in range(top, bottom) for x in range(left, right)]
-
     def fill(self, box, what):
         for cell in self.cells_in(box):
             self.cells[cell] = what
-
-    def along(self, line, outside=None):
-        """The cells that a line passes through, outside one box."""
-        (x, y, to_x, to_y), cell, last = line, self.cell, None
-        steps = int(max(abs(to_x - x), abs(to_y - y)) / cell * 2) + 1
-        step_x, step_y = (to_x - x) / steps, (to_y - y) / steps
-        for step in range(steps + 1):
-            at_x, at_y = x + step_x * step, y + step_y * step
-            if outside and outside[0] <= at_x <= outside[2] and outside[1] <= at_y <= outside[3]:
-                continue
-            column, row = int(at_x // cell), int(at_y // cell)
-            if 0 <= column < self.columns and 0 <= row < self.rows and (found := row * self.columns + column) != last:
-                last = found
-                yield found
 
     def prepare(self, anywhere):
         """Sums over the taken cells, so that any box can be tested at once."""
@@ -263,37 +206,49 @@ class Sheet:
             line = accumulate(taken[row * self.columns : (row + 1) * self.columns], initial=0)
             self.sums.append(list(map(add, self.sums[-1], line)))
 
-    def free_spots(self, wide, high, around):
-        """Where a box fits with an empty cell on each side: the left top corners, in pixels, that lie in `around`."""
+    def free_spots(self, wide, high, around, step):
+        """Where a box fits with an empty cell on each side: the left top corners, in pixels, that lie in `around`.
+
+        It tries every so many cells.
+        """
         cell, margin = self.cell, 2
         across, down = math.ceil(wide / cell) + 2 * margin, math.ceil(high / cell) + 2 * margin
         left, top, right, bottom = (int(number // cell) for number in around)
-        left, top = max(0, left) // 2 * 2, max(0, top) // 2 * 2
+        left, top = max(0, left) // step * step, max(0, top) // step * step
         right, bottom = min(self.columns - across, right), min(self.rows - down, bottom)
-        for row in range(top, bottom + 1, 2):
+        for row in range(top, bottom + 1, step):
             above, below = self.sums[row], self.sums[row + down]
-            for column in range(left, right + 1, 2):
+            for column in range(left, right + 1, step):
                 if below[column + across] - below[column] - above[column + across] + above[column] == 0:
                     yield (column + margin) * cell, (row + margin) * cell
 
+    def used_up(self, before):
+        """Is the work for the drawing used up, and since `before` the work of a quick try too?"""
+        return self.work > MOST_WORK and self.work - before > QUICK
+
     def find_spot(self, shapes, callout):
         """The best (cost, box, line, shape) for one of the shapes [(wide, high)] near the callout, or None."""
-        best, others, ends, target = None, [], [], callout or [self.width / 2, self.height * 0.9] * 2
+        best, before, others, ends = None, self.work, [], []
+        target = callout or [self.width / 2, self.height * 0.9] * 2
         if callout:
             others = [other for other in self.callouts if shared(other, callout) < 0.5]
             ends = ends_of(callout, others, self.long)
-            others = [other for other in others if overlap(other, grown(callout, self.gap + self.cell))]
+            beside = self.beside(callout)  # obstacles keep their margin, except where they touch this callout
+            others = [other if overlap(other, beside) else grown(other, self.gap) for other in others] + self.comments
         for shape, (wide, high) in enumerate(shapes):
-            for reach in (NEAR * self.long, FAR * self.long) if callout else (2 * self.long,):
+            near, far = (NEAR * self.long, FAR * self.long) if callout else (0, 2 * self.long)
+            for start, reach, step in ((0, near, 2), (near, far, 4)):
+                if self.used_up(before):
+                    break
                 spots = []
                 around = [target[0] - wide - reach, target[1] - high - reach, target[2] + reach, target[3] + reach]
-                for x, y in self.free_spots(wide, high, around):
+                for x, y in self.free_spots(wide, high, around, step):
                     away = math.hypot(max(x - target[2], target[0] - x - wide, 0), max(y - target[3], target[1] - y - high, 0))  # fmt: skip
-                    if away <= reach:
+                    if start <= away <= reach:
                         spots.append((away / self.cell, x, y))
                 spots.sort()
                 for cost, x, y in spots:
-                    if best and cost >= best[0]:
+                    if best and cost >= best[0] or self.used_up(before):
                         break
                     box, line = [x, y, x + wide, y + high], None
                     if callout:
@@ -307,16 +262,32 @@ class Sheet:
         return best
 
     def lead(self, box, ends, callout, others, most):
-        """The line from a comment to its callout, and its price. The price stops counting above `most`."""
-        line = min(([*nearest(end, box), *end] for end in ends), key=lambda line: math.dist(line[:2], line[2:]))
-        price = math.dist(line[:2], line[2:]) / self.cell
-        price += PRICE[SOLID] * any(passes(line, other) for other in others)
-        beside = grown(callout, self.gap + self.cell)  # its own margin is no obstacle
-        for cell in self.along(line, beside):
+        """The shortest line from a comment to its callout that meets none of the others, and its price.
+
+        The price stops counting above `most`.
+        """
+        self.work += 10 + len(others)
+        lines = [[*nearest(end, box), *end] for end in ends]
+        lines.sort(key=lambda line: math.dist(line[:2], line[2:]))
+        for line in lines:
+            left, right = sorted((line[0], line[2]))
+            top, bottom = sorted((line[1], line[3]))
+            for other in others:
+                if other[0] < right + 1 and left - 1 < other[2] and other[1] < bottom + 1 and top - 1 < other[3]:
+                    if passes(line, other):
+                        break
+            else:
+                break
+        else:
+            return PRICE[SOLID], lines[0]
+        price, inside = math.dist(line[:2], line[2:]) / self.cell, False
+        for cell in self.along(line, self.beside(callout)):
+            inside = inside or not self.open[cell]
             price += PRICE[self.cells[cell]] + INSIDE * (not self.open[cell])
             if price >= most:
-                break
-        return price + PRICE[LINE] * 10 * passes(line, grown(callout, -1)), line
+                return price, line
+        price += PRICE[LINE] * 10 * passes(line, grown(callout, -1))
+        return price + CROSSING * (inside and self.crosses(line, callout)), line
 
     def take(self, box, line):
         """Marks the cells of a placed comment, and those around its line, so that the next one stays clear of both."""
@@ -326,6 +297,7 @@ class Sheet:
                 if 0 <= cell + near < len(self.cells) and self.cells[cell + near] != SOLID:
                     self.cells[cell + near] = LEADER
         self.fill(grown(box, self.cell), SOLID)
+        self.comments.append(grown(box, self.cell))
 
 
 class Marker:
@@ -335,55 +307,79 @@ class Marker:
         self.sheet, self.findings, self.writer = sheet, findings, writer
 
     def run(self):
-        """What was placed, the findings whose comment had no room, and those without their number at some place."""
-        before, found = bytes(self.sheet.cells), []
-        for style in STYLES:
-            first = []
-            while True:
-                self.sheet.cells = bytearray(before)
-                found.append(self.attempt(*style, first))
-                left = found[-1][1]
-                if not left:
-                    return found[-1]
-                if first or len(left) > FEW:
-                    break
-                first = left  # once more, and these choose their spot before the others
-        return min(found, key=lambda tried: len(tried[1]))
+        """The best try: what was placed, and the numbers of the findings whose comment had no room, that have a line
+        across a view or another line, whose fix had no room, and that lack their number at a place."""
+        before, found, first, hopeless = bytes(self.sheet.cells), [], [], set()
+        for _ in range(TRIES):
+            self.sheet.cells, self.sheet.comments = bytearray(before), []
+            found.append(self.attempt(first))
+            _, left, rough, short, _ = found[-1]
+            hopeless.update(number for number in first[:FEW] if number in left + rough + short)
+            again = [number for worst in (left, rough, short) for number in sorted(worst) if number not in hopeless]
+            again = list(dict.fromkeys(again))[:FEW]
+            if not again or len(left) > FULL or self.sheet.work > MOST_WORK:
+                break
+            first = again + [number for number in first if number not in again]  # these choose first in the next try
+        return min(found, key=self.faults)
 
-    def attempt(self, scale, with_fix, first):
-        """A try with one style, with the same answer as run()."""
-        items, left, bare = [], [], []
-        size = TEXT_SIZE * self.sheet.long * scale
-        for finding in sorted(self.findings, key=lambda finding: finding["number"] not in first):
-            callouts = [box for box, sheet in finding["boxes"] if sheet == self.sheet.number]
-            number_only = [{"lines": [], "wide": 2.6 * size, "high": 2.2 * size}]
-            if finding["home"] != self.sheet.number:  # its comment is on another sheet
-                layouts, (spot, beside) = number_only, self.best_spot(number_only, callouts)
-            else:
-                layouts = [self.comment(finding, size, width * self.sheet.long, with_fix) for width in WIDTHS]
+    def faults(self, tried):
+        """How bad a try is. A bad line weighs as much as a few lost fixes."""
+        _, left, rough, short, _ = tried
+        return len(left), FEW * len(rough) + len(short)
+
+    def places(self, finding):
+        return [box for box, sheet in finding["boxes"] if sheet == self.sheet.number]
+
+    def attempt(self, first):
+        """One try, with the same answer as run(). The findings in `first` choose their spots first."""
+        items, left, rough, short, bare = [], [], [], [], []
+        order = {number: at - len(first) for at, number in enumerate(first)}
+        for finding in sorted(self.findings, key=lambda finding: order.get(finding["number"], 0)):
+            callouts, size = self.places(finding), TEXT_SIZE * self.sheet.long
+            number_only = {"lines": [], "wide": 2.6 * size, "high": 2.2 * size, "size": size}
+            layouts, spot = [number_only], None
+            if finding["home"] == self.sheet.number:  # otherwise its comment is on another sheet
+                layouts, spot, beside = self.place_comment(finding, callouts)
+                if spot is None:
+                    left.append(finding["number"])
+                    layouts = [number_only]
+                elif finding["short_fix"] and not layouts[0]["fix"]:
+                    short.append(finding["number"])
+            if spot is None:
                 spot, beside = self.best_spot(layouts, callouts)
-            if spot is None and layouts is not number_only:
-                left.append(finding["number"])
-                layouts, (spot, beside) = number_only, self.best_spot(number_only, callouts)
             if spot is None:
                 continue
-            _, box, line, shape = spot
+            price, box, line, shape = spot
             self.sheet.take(box, line)
-            items.append({"finding": finding, "box": box, "line": line, "size": size, **layouts[shape]})
+            items.append({"finding": finding, "box": box, "line": line, **layouts[shape]})
             named = [beside]
             for other in callouts:  # the number again at each place that doesn't touch one that has it
                 if any(overlap(grown(other, self.sheet.gap), box) for box in named):
                     continue
-                again, _ = self.best_spot(number_only, [other])
+                again, _ = self.best_spot([number_only], [other])
                 if again:
+                    price = max(price, again[0])
                     self.sheet.take(again[1], again[2])
                     named.append(other)
-                    items.append(
-                        {"finding": finding, "box": again[1], "line": again[2], "size": size, **number_only[0]}
-                    )
+                    items.append({"finding": finding, "box": again[1], "line": again[2], **number_only})
                 elif finding["number"] not in bare:
                     bare.append(finding["number"])
-        return items, left, bare
+            if price >= CROSSING:
+                rough.append(finding["number"])
+        return items, left, rough, short, bare
+
+    def place_comment(self, finding, callouts):
+        """(layouts, spot, callout) in the first style with a good spot, or else in the first with any."""
+        found = [], None, None
+        for scale, with_fix in STYLES:
+            size = TEXT_SIZE * self.sheet.long * scale
+            layouts = [self.comment(finding, size, width * self.sheet.long, with_fix) for width in WIDTHS]
+            spot, beside = self.best_spot(layouts, callouts)
+            if spot and (found[1] is None or spot[0] < CROSSING):
+                found = layouts, spot, beside
+            if spot and spot[0] < CROSSING:
+                break
+        return found
 
     def best_spot(self, layouts, callouts):
         """(spot, callout) at the callout with the best one. Open paper first, then any empty paper.
@@ -406,7 +402,13 @@ class Marker:
         if with_fix and finding["short_fix"]:
             lines += [(line, False) for line in self.writer.wrap(finding["short_fix"], size, room)]
         widest = max(self.writer.fonts[bold].width(line, size) for line, bold in lines)
-        return {"lines": lines, "wide": widest + 3.5 * size, "high": (1.3 * len(lines) + 0.9) * size}
+        return {
+            "lines": lines,
+            "wide": widest + 3.5 * size,
+            "high": (1.3 * len(lines) + 0.9) * size,
+            "size": size,
+            "fix": with_fix,
+        }
 
     def draw(self, items):
         sheet, marks, lines, boxes = self.sheet, [], [], []
@@ -548,9 +550,12 @@ class Flow:
 
 
 def describe(finding):
-    sure = (
-        "this fault is certain" if finding["sure"] else "not certain. It rests on a reading that nobody has confirmed"
-    )
+    if not finding["sure"]:
+        sure = "not certain. It rests on something that nobody has confirmed"
+    elif finding["severity"] == "costly":
+        sure = "the sizes are certain. Whether this is intended is still open"
+    else:
+        sure = "this is certain"
     return [
         (finding["where"], SMALL, False, GREY),
         (finding["why"], BODY, False, INK),
@@ -650,9 +655,9 @@ def make_report(review, sheets, writer, paper):
 
 
 def list_comments(findings, writer, paper):
-    """An extra page of the marked-up drawing, for the comments that only have their number on it."""
+    """An extra page of the marked-up drawing, for the comments that only have their number or their title on it."""
     flow = Flow(writer, paper, "Made by Claude. An engineer has to check it before use.")
-    flow.heading("Comments that had no room on the drawing")
+    flow.heading("Comments that had too little room on the drawing")
     for finding in findings:
         flow.paragraph(f"{finding['number']}. {finding['title']}", 10, True, finding["colour"], after=1)
         for text in describe(finding):
@@ -743,11 +748,11 @@ def lay_out(path, sheets_path, font, bold):
         width, height, _ = pictures[number - 1]
         return [left * width, top * height, right * width, bottom * height], number
 
-    marked_places = [place for finding in findings for place in finding["places"]]
+    open_places = [place for finding in findings if not finding["sure"] for place in finding["places"]]
     for name, unsure, places in review["callouts"]:
-        shown = any(a[4] == b[4] and overlap(a, b) for a in places for b in marked_places)
+        shown = any(a[4] == b[4] and overlap(a, b) for a in places for b in open_places)
         if unsure and not shown:
-            problems.append(f"{quote(name)} is unsure, and no finding says so at its place")
+            problems.append(f"{quote(name)} is unsure, and no finding at its place has 'sure' false")
     everywhere = [on_sheet(place) for _, _, places in review["callouts"] for place in places]
     for finding in findings:
         finding["boxes"] = []
@@ -764,26 +769,32 @@ def lay_out(path, sheets_path, font, bold):
 
     sheets, marked, placed = [], [], {}
     for number, picture in enumerate(pictures, 1):
-        sheet = Sheet(number, picture, [box for box, at in everywhere if at == number], [box for box, at in clear if at == number])  # fmt: skip
+        here = ([box for box, at in boxes if at == number] for boxes in (everywhere, clear))
+        sheet = Sheet(number, picture, *here, sheets[-1].work if sheets else 0)
         sheets.append(sheet)
         here = [f for f in findings if f["home"] == number or any(at == number for _, at in f["boxes"])]
         marker = Marker(sheet, here, writer)
-        items, left, bare = marker.run()
+        items, left, _, short, bare = marker.run()
         marked.append(marker.draw(items))
         for item in items:
             placed.setdefault((item["finding"]["number"], number), []).append(item)
+        nowhere = {finding["number"] for finding in here if (finding["number"], number) not in placed}
         for finding in here:
             finding["left"] = finding.get("left", False) or finding["number"] in left
-            if (finding["number"], number) not in placed:
-                problems.append(f"finding {finding['number']} has no room for even its number on sheet {number}")
-            elif finding["number"] in bare:
-                problems.append(
-                    f"finding {finding['number']} has no room for its number at each place on sheet {number}"
-                )
+            finding["cut"] = finding.get("cut", False) or finding["number"] in left + short
+        for lost, what, still in (
+            (short, "fix", "only the title is there"),
+            (set(left) - nowhere, "comment", "only the number is there"),
+            (nowhere, "comment", "not even the number is there"),
+            (bare, "number", "it is missing at one or more of its places"),
+        ):
+            if lost:
+                named = f"finding{'s' * (len(lost) > 1)} {', '.join(map(str, sorted(lost)))}"
+                problems.append(f"no room on sheet {number} for the {what} of {named}: {still}")
     paper = PAPER[review["units"]]
     report = make_report(review, sheets, writer, paper)
-    if left := [finding for finding in findings if finding["left"]]:
-        marked += list_comments(left, writer, paper)
+    if cut := [finding for finding in findings if finding["cut"]]:
+        marked += list_comments(cut, writer, paper)
     listed = []
     for finding in findings:
         entry = {key: finding[key] for key in ("number", "title", "severity")}

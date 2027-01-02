@@ -4,7 +4,7 @@
 
 ## The invented parts
 
-Eight machined parts and one spoiled page, made for this skill. No real part, drawing or company data.
+Eight machined parts, one spoiled page and one page with the text of a template, made for this skill. No real part, drawing or company data.
 
 | Part | What it is | Planted faults |
 |---|---|---|
@@ -17,13 +17,15 @@ Eight machined parts and one spoiled page, made for this skill. No real part, dr
 | part-07 | Mounting plate | No position for the holes from one edge; no thickness, pocket depth, units or drawing standard |
 | part-08 | Drive shaft | No body diameter, thread depth, thread class, finish or datum B; every length has a tolerance |
 | spoiled-page | Mounting plate, same as part-01 | None, but four callouts can't be read for sure |
+| template-page | Plate with a cut corner and a blind hole | Title block with the sample text of a CAD template; no units, drawing standard or projection symbol; wrong scale; a repeated angle |
 
-`parts/` holds a DXF, a PDF and a STEP model of each part, and the spoiled page as a PDF.
+`parts/` holds a DXF, a PDF and a STEP model of each part, the spoiled page as a PDF, and the template page as a DXF and a PDF.
 The scripts are tested on the DXF files. The PDFs and models are there for testing a whole review.
 
 `answer-keys/` holds what a correct reading gives. Keep it and this file away from whoever, or whatever, takes the test.
 A key gives a part's true units and drawing standard, also for part-07, whose sheet leaves them out.
 In the spoiled page's key the values are the true ones, and `spoiled` lists the four callouts that a review must mark unsure.
+In the template page's key, `template_text` lists the fields that give the template away: a review has to ask once whether the material, the general tolerance and the scale are real.
 
 The script that made the parts needs other libraries, so it isn't here. Don't edit a part or a key by hand.
 The drawings are clean and one script made them all, so results on them are a best case.
