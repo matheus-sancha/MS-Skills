@@ -26,7 +26,7 @@ import sys
 
 sys.dont_write_bytecode = True  # leave no __pycache__ in the skill's folder
 
-from common import (
+from common import (  # noqa: E402
     InputError,
     also_at,
     grown,
@@ -39,7 +39,7 @@ from common import (
     read_pages,
     run,
     shared,
-)  # noqa: E402
+)
 
 LARGEST_INPUT = 50 * 1024 * 1024  # bytes
 MOST_PROBLEMS = 50

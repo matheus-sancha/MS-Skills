@@ -71,7 +71,7 @@ The comment at the top of `check_limits.py` describes the fields it reads, and h
 - **A thread**: its diameter and its pitch are two entries with `"thread": true`, and the class as `tolerance`. Its depth is an ordinary size.
 - **A common datum** is one entry in `datums`: `["A-B"]`.
 - **A number with a character missing** is `null` and unsure. Put the callout in `notes` as far as it reads, with `?` for what is missing.
-- **`units`**: when the drawing states none, use the likelier one here, and give what depends on it `"sure": false`.
+- **`units`**: when the drawing states none, use the likelier one here, and give what depends on it `"sure": false`, a finding on roughness too.
 - **`made_by`**: the usual process, unless the drawing names one. Diameters and lengths of a turned part: `turned`. Faces, pockets, slots and outlines of other parts: `milled`. Holes: `bored` or `reamed` when any note on the drawing calls them that, otherwise `drilled`. A part that isn't machined, and the depth of a thread: `null`, and leave out what the script then asks for.
 - **`chains`**: each row of sizes along one line whose parts together, end to end, cover the whole overall size. A row that stops short of an edge isn't one.
 - **`place`**: the box around the callout, as left, top, right and bottom. In a PDF these are fractions of the sheet from 0 to 1, from its top left corner. In a DXF they are the drawing's own coordinates, and the script's point given twice will do: `[x, y, x, y]`. `null` when it has no place, as for something missing. A finding about several features takes a list of places. On any sheet but the first, the number of the sheet follows as a fifth number.

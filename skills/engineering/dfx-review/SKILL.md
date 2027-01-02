@@ -60,7 +60,7 @@ Ask about nothing else. With nothing to ask, go on. Otherwise wait for the answe
 - **The engineer settles a value**: write it down, clear its `unsure`, and repeat step 3 for what depends on it. The script's new findings replace all its earlier ones.
 - **The reading is right and the drawing is wrong** ("52 should be 50"): keep the value as drawn, and put the correction in the finding's `fix`.
 - **A costly item is intended**: make it a `note`, and reword its title and fix to say so. **It isn't**, also when only the others were called intended: make it `serious`.
-- **No answer**, "go on" or "leave it open": a value stays `unsure` and an item stays `costly`. Either one goes in `open`, and a costly item counts as serious until someone confirms it. The same goes for one that first appears after the answers.
+- **No answer**, "go on" or "leave it open": a value stays `unsure` and an item stays `costly`. Either one goes in `review.json` under `"about": {"open": []}`, and a costly item counts as serious until someone confirms it. The same goes for one that first appears after the answers.
 
 When the engineer said beforehand to go on without answers, or nobody is there, don't wait: give the summary with these questions in it, as one message.
 

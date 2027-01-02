@@ -66,7 +66,8 @@ class Code(ScriptCase):
         written = ["made.write(file)", "open(f'{folder}/{what}.pdf', 'wb')", "pen.save()"]
         self.assertEqual(sorted(opens.pop("draw_pages.py")), written)  # the pen saves to memory
         self.assertEqual(opens.pop("common.py"), ["open(path, 'rb')"])
-        self.assertEqual([call for calls in opens.values() for call in calls if "open" in call], [])
+        to_the_page = [call for call in opens.pop("lay_out_pages.py") if not re.match(r"(flow|self)\.write\(", call)]
+        self.assertEqual((to_the_page, sum(opens.values(), [])), ([], []))  # its `write` puts text in the layout
 
     def test_the_repo_rules_name_the_one_exception(self):
         for rules in ("CLAUDE.md", "CONTRIBUTING.md"):

@@ -523,7 +523,7 @@ class Draw(PagesCase):
         self.assertRegex(found["error"], r"^pypdf isn't here, so the report and the marked-up drawing can't be made")
 
     def test_no_library_comes_from_the_folder_it_runs_in(self):
-        for name in ("pypdf", "reportlab", "PIL", "reportlab_settings"):
+        for name in ("json", "pypdf", "reportlab", "PIL", "reportlab_settings"):
             self.write(f"open({str(self.folder / 'ran')!r}, 'w')", f"{name}.py")
         for path in ("", str(self.folder), f"{self.folder}/."):
             self.check_tools(PYTHONPATH=path)
@@ -548,6 +548,20 @@ class Draw(PagesCase):
             with self.subTest(words):
                 self.assertIn(words, self.error(*command))
         self.assertEqual([path.name for path in self.folder.iterdir()], ["layout.json"])
+
+    @skipUnless(TOOLS, NO_TOOLS)
+    def test_a_long_list_of_what_is_left_out_is_cut(self):
+        from pypdf import PdfWriter
+
+        source = PdfWriter(clone_from=SUITE / "parts/part-06.pdf")
+        self.hostile_notes(source)
+        attached = source.pages[0]["/Annots"][1:2]
+        source.pages[0]["/Annots"].extend(attached * 1000)
+        source.write(self.folder / "drawing.pdf")
+        self.write('{"marked": [{"sheet": 1, "width": 842, "height": 595, "draw": []}]}', "layout.json")
+        fonts = ["--font", DEJAVU / "DejaVuSans.ttf", "--bold", DEJAVU / "DejaVuSans-Bold.ttf"]
+        left_out = self.read("marked", self.folder, self.folder / "drawing.pdf", *fonts)["left_out"]
+        self.assertEqual((len(left_out), left_out[-1]), (21, "984 more like these"))
 
     @skipUnless(TOOLS, NO_TOOLS)
     def test_the_commands_make_pages_that_pass(self):
@@ -597,6 +611,18 @@ class Draw(PagesCase):
         sheet[NameObject("/Annots")] = ArrayObject([*notes, writer._add_object(window)])
         sheet[NameObject("/AA")] = made(O=script)
         sheet[NameObject("/AF")] = ArrayObject([cargo])
+        kind = writer._add_object(NameObject("/FileAttachment"))  # a kind that is an object of its own
+        notes[1].get_object()[NameObject("/Subtype")] = kind
+
+        # a layer that is off, with a black square and a note on it
+        layer = writer._add_object(made(Type=NameObject("/OCG"), Name=TextStringObject("Off"), AF=ArrayObject([cargo])))
+        states = made(OFF=ArrayObject([layer]), OpenAction=script)
+        writer._root_object[NameObject("/OCProperties")] = made(OCGs=ArrayObject([layer]), D=states)
+        sheet["/Resources"][NameObject("/Properties")] = made(Hidden=layer)
+        hidden = StreamObject()
+        hidden.set_data(b" /OC /Hidden BDC 200 200 200 200 re f EMC")
+        sheet[NameObject("/Contents")] = ArrayObject([sheet.raw_get("/Contents"), writer._add_object(hidden)])
+        notes[5].get_object()[NameObject("/OC")] = layer
 
     def follow(self, turn, place):
         from pypdf import PdfReader, PdfWriter
@@ -637,6 +663,9 @@ class Draw(PagesCase):
         self.assertEqual((marked.pages[0].rotation, marked.pages[0].mediabox), (turn, source.pages[0].mediabox))
         kinds = [note.get_object()["/Subtype"] for note in marked.pages[0]["/Annots"]]
         self.assertEqual(kinds, ["/Link", "/Square"])
+        layers = marked.trailer["/Root"]["/OCProperties"]
+        [layer] = layers["/D"]["/OFF"]
+        self.assertEqual((layers["/OCGs"][0], marked.pages[0]["/Annots"][1]["/OC"]["/Name"]), (layer, "Off"))
         everything = b"".join(self.contents(marked))
         for word in (b"JavaScript", b"SCRIPT-1", b"CARGO", b"EmbeddedFile", b"example.com", b"3DD", b"RichMedia"):
             self.assertIn(word, b"".join(self.contents(PdfReader(drawing))))
